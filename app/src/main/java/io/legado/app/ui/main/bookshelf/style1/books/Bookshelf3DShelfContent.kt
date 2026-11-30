@@ -302,18 +302,20 @@ private fun DimensionalShelfScene(
         content = {
             for (slot in slots) {
                 key(slot) {
-                    val book = books.getOrNull(slot) ?: return@key
-                    ShelfVolume(
-                        book = book,
-                        number = "%02d".format(slot + 1),
-                        dims = dims,
-                        position = position,
-                        slot = slot,
-                        selectedSlot = selectedSlot,
-                        withCover = abs(slot - selectedSlot) <= 2,
-                        onOpen = { onOpen(book) },
-                        onPreview = { onPreview(book) },
-                    )
+                    val book = books.getOrNull(slot)
+                    if (book != null) {
+                        ShelfVolume(
+                            book = book,
+                            number = "%02d".format(slot + 1),
+                            dims = dims,
+                            position = position,
+                            slot = slot,
+                            selectedSlot = selectedSlot,
+                            withCover = abs(slot - selectedSlot) <= 2,
+                            onOpen = { onOpen(book) },
+                            onPreview = { onPreview(book) },
+                        )
+                    }
                 }
             }
         },
@@ -707,17 +709,19 @@ private fun smoothStep(value: Float): Float {
 
 private fun spineGraphemes(title: String, limit: Int): List<String> {
     val text = title.trim().replace(Regex("\\s+"), " ")
-    if (text.isEmpty()) return emptyList()
+    if (text.isEmpty() || limit <= 0) return emptyList()
     val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
-    return buildList {
-        var start = breaks.first()
-        repeat(limit) { index ->
-            val end = breaks.next()
-            if (end == BreakIterator.DONE) return@buildList
-            add(if (limit > 1 && index == limit - 1 && end < text.length) "…" else text.substring(start, end))
-            start = end
-        }
+    val out = ArrayList<String>(limit)
+    var start = breaks.first()
+    var index = 0
+    while (index < limit) {
+        val end = breaks.next()
+        if (end == BreakIterator.DONE) break
+        out.add(if (limit > 1 && index == limit - 1 && end < text.length) "…" else text.substring(start, end))
+        start = end
+        index++
     }
+    return out
 }
 
 /** 正面投影：先按 scale 横向压缩，再按 shear 斜切，形成书块的透视 */
