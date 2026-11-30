@@ -190,6 +190,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) :
             var stereoMode = when (AppConfig.bookshelfStereo) {
                 2 -> 1
                 3 -> 2
+                4 -> 3
                 else -> 0
             }
             val alertBinding =

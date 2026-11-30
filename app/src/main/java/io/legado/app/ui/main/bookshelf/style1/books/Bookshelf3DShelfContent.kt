@@ -1,64 +1,107 @@
 package io.legado.app.ui.main.bookshelf.style1.books
 
-import androidx.compose.animation.core.animateFloatAsState
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
 import io.legado.app.ui.widget.components.AppBookCover
+import java.text.BreakIterator
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-/** 书脊奶白 */
-private val SpineColor = Color(0xFFFBFAF7)
+// 封面朝前时的横向压缩量与剪切量：决定封面"斜着立起来"的透视感。
+private const val CoverProjection = 0.66f
+private const val CoverShear = -0.28f
+private const val SpineShear = 0.065f
 
-private fun lerp(start: Float, stop: Float, fraction: Float) =
-    start + (stop - start) * fraction
+// 书与书之间的缝隙之外，中间那本抬起的高度占比。
+private const val LiftFraction = 0.10f
+private const val AdjacentLiftFraction = 0.25f
+
+/** 信息条固定高度：书名 + 作者 + 翻页计数 */
+private val ShelfCaptionHeight = 104.dp
 
 /**
- * 横向立体书架：一排白色书脊，只有吸附到正中间的那本把彩色封面朝前翻出；
- * 两侧书脊沿距离变窄、变淡。封面走现成封面组件（本地图集 → 联网 → 缓存 → 默认兜底）。
- * 点书进入阅读，长按保留；信息条可置顶 / 置底，跟随居中本。
+ * 整页 3D 立体书架：
+ *
+ * 一排书立在架上，中间那一本抬起来、把封面朝前翻出，两侧书脊收窄、颜色变淡；
+ * 每本书按三面体绘制（书脊面 / 封面正面 / 顶面），带厚度、阴影和斜投影，
+ * 书脊上的书名竖排，底部有编号与圆点。
+ *
+ * 尺寸按整页可用高度换算：书体高度由页面高度反推，整排书铺满页面，
+ * 不是首页那种固定 300dp 的小条。左右滑动切换中间的书，松手自动吸附。
  */
 @Composable
 internal fun Bookshelf3DShelfContent(
@@ -70,266 +113,667 @@ internal fun Bookshelf3DShelfContent(
     onBookLongClick: (BookshelfBookItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    if (shelfItems.isEmpty()) return
     val density = LocalDensity.current
-    val infoBarTop = AppConfig.bookshelf3dInfoBarTop
+    val books = shelfItems
+    val bookCount = books.size
 
-    val canScrollBack by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        }
-    }
-    LaunchedEffect(canScrollBack) {
-        onScrollBackwardChange(canScrollBack)
-    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val pageHeight = if (maxHeight.value.isFinite()) maxHeight else 600.dp
+        val pageWidthPx = with(density) { maxWidth.toPx() }
+        val bottomInset = with(density) { (marginPx + bottomPaddingPx).toDp() }
+        val sceneHeight = (pageHeight - ShelfCaptionHeight - bottomInset).coerceAtLeast(160.dp)
 
-    // 真正居中的那一本
-    val centerIndex by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val viewportCenter = layoutInfo.viewportEndOffset / 2
-            var closest = 0
-            var minDistance = Float.MAX_VALUE
-            layoutInfo.visibleItemsInfo.forEach { item ->
-                val distance = abs(item.offset + item.size / 2 - viewportCenter)
-                if (distance < minDistance) {
-                    minDistance = distance.toFloat()
-                    closest = item.index
-                }
-            }
-            closest
-        }
-    }
+        val widthLevel = AppConfig.bookshelf3dWidth
+        val heightLevel = AppConfig.bookshelf3dHeight
+        val spacingLevel = AppConfig.bookshelf3dSpacing
+        val infoBarTop = AppConfig.bookshelf3dInfoBarTop
 
-    BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        val widthLevel = AppConfig.bookshelf3dWidth.coerceIn(1, 10)
-        val heightLevel = AppConfig.bookshelf3dHeight.coerceIn(1, 10)
-        val spacingLevel = AppConfig.bookshelf3dSpacing.coerceIn(1, 10)
-
-        // 宽度：档位 1 最窄 → 10 最宽，按屏宽线性拉伸，不卡区间
-        val widthFraction = 0.22f + (widthLevel - 1) / 9f * 0.50f
-        // 高度：档位 1 矮 → 10 高（细长）；基准用扣除信息条与底栏后的安全高度，避免压到底部导航
-        val safeMaxH = maxHeight * 0.80f
-        val heightFraction = 0.50f + (heightLevel - 1) / 9f * 0.45f
-        var coverW = maxWidth * widthFraction
-        var coverH = safeMaxH * heightFraction
-        // 仅防溢出兜底：不小于可读尺寸、不超出书架安全区。
-        // 量算瞬间容器宽度/高度可能为 0（零尺寸占位帧），上限先保底到下限，避免空区间崩溃。
-        val minCoverW = 60.dp
-        val minCoverH = 120.dp
-        coverW = coverW.coerceIn(minCoverW, maxWidth.coerceAtLeast(minCoverW))
-        coverH = coverH.coerceIn(minCoverH, safeMaxH.coerceAtLeast(minCoverH))
-        val coverWpx = with(density) { coverW.toPx() }
-        val spineW = coverW * 0.27f
-        val spineWBasePx = with(density) { spineW.toPx() }
-        val spacingDp = 4.dp + 24.dp * ((spacingLevel - 1) / 9f)
-        val spacingPx = with(density) { spacingDp.toPx() }
-        val maxDistance = coverWpx + with(density) { 120.dp.toPx() }
-
-        Column(modifier = Modifier.fillMaxSize()) {
-        if (infoBarTop) {
-            CurrentBookBar(
-                bookItem = shelfItems.getOrNull(centerIndex),
-                bottomPaddingPx = bottomPaddingPx,
-                marginPx = marginPx,
+        val dims = remember(pageWidthPx, sceneHeight, widthLevel, heightLevel, spacingLevel) {
+            ShelfDimensions(
+                viewportWidth = pageWidthPx,
+                sceneHeightHint = with(density) { sceneHeight.toPx() },
+                widthLevel = widthLevel,
+                heightLevel = heightLevel,
+                spacingLevel = spacingLevel,
                 density = density,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
-        LazyRow(
-            state = listState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacingDp),
-            flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
-            contentPadding = PaddingValues(
-                horizontal = with(density) {
-                    val viewportW = listState.layoutInfo.viewportEndOffset.toFloat()
-                    ((viewportW - coverWpx) / 2f).coerceAtLeast(0f).toDp()
-                },
-            ),
-        ) {
-            itemsIndexed(items = shelfItems, key = { _, it -> it.key }) { index, bookItem ->
-                val layoutInfo = listState.layoutInfo
-                val visibleItem = layoutInfo.visibleItemsInfo.find { it.index == index }
-                val viewportCenter = layoutInfo.viewportEndOffset / 2f
-                val distance = if (visibleItem != null) {
-                    abs(visibleItem.offset + visibleItem.size / 2 - viewportCenter)
-                } else {
-                    abs(index - centerIndex) * (coverWpx + spacingPx)
-                }
-                val normalized = (distance / maxDistance).coerceIn(0f, 1f)
-                val isCenter = index == centerIndex
 
-                if (isCenter) {
-                    BookCoverFace(
-                        index = index,
-                        bookItem = bookItem,
-                        coverW = coverW,
-                        coverH = coverH,
-                        onClick = { onBookClick(bookItem) },
-                        onLongClick = { onBookLongClick(bookItem) },
-                    )
-                } else {
-                    val spineWidth = with(density) {
-                        lerp(spineWBasePx, spineWBasePx * 0.72f, normalized).toDp()
-                    }
-                    val spineAlpha = lerp(0.95f, 0.35f, normalized)
-                    SpineFace(
-                        index = index,
-                        bookItem = bookItem,
-                        spineW = spineWidth,
-                        spineH = coverH,
-                        alpha = spineAlpha,
-                        onClick = { onBookClick(bookItem) },
-                        onLongClick = { onBookLongClick(bookItem) },
-                    )
-                }
+        val position = remember { mutableDoubleStateOf(0.0) }
+        val dragStep = remember(dims) { dims.pitch * 1.8f }
+        val scrollState = rememberScrollableState { delta ->
+            position.doubleValue =
+                (position.doubleValue + delta / dragStep)
+                    .coerceIn(0.0, (bookCount - 1).toDouble())
+            delta
+        }
+        val selectedSlot by remember(bookCount) {
+            derivedStateOf {
+                position.doubleValue.roundToInt().coerceIn(0, bookCount - 1)
             }
         }
-        if (!infoBarTop) {
-            CurrentBookBar(
-                bookItem = shelfItems.getOrNull(centerIndex),
-                bottomPaddingPx = bottomPaddingPx,
-                marginPx = marginPx,
-                density = density,
-                modifier = Modifier.fillMaxWidth(),
+        val canScrollBack = selectedSlot > 0
+        LaunchedEffect(canScrollBack) {
+            onScrollBackwardChange(canScrollBack)
+        }
+
+        val snapAnimation = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+                visibilityThreshold = 0.25f,
             )
         }
+        val minimumVelocity = with(density) { 110.dp.toPx() }
+        val flingBehavior = remember(dims, dragStep, bookCount, minimumVelocity) {
+            ShelfFlingBehavior(position, bookCount, dragStep, minimumVelocity, snapAnimation)
         }
-    }
-}
+        val scope = rememberCoroutineScope()
 
-/** 居中聚焦本：彩色封面 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookCoverFace(
-    index: Int,
-    bookItem: BookshelfBookItem,
-    coverW: Dp,
-    coverH: Dp,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val display = bookItem.display
-    Box(
-        modifier = Modifier
-            .width(coverW)
-            .height(coverH)
-            .shadow(16.dp, RoundedCornerShape(4.dp), ambientColor = Color.Black.copy(0.4f), spotColor = Color.Black.copy(0.4f))
-            .clip(RoundedCornerShape(4.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        AppBookCover(
-            modifier = Modifier.fillMaxSize(),
-            name = display.name,
-            author = display.author,
-            coverPath = display.getDisplayCover(),
-            galleryIdentity = display.bookUrl,
-            sourceOrigin = display.origin,
-            contentDescription = display.name,
-        )
-    }
-}
-
-/** 非居中本：白色书脊（编号 + 竖排书名 + 底部圆点） */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SpineFace(
-    index: Int,
-    bookItem: BookshelfBookItem,
-    spineW: Dp,
-    spineH: Dp,
-    alpha: Float,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val display = bookItem.display
-    val alphaAnimated by animateFloatAsState(
-        targetValue = alpha, spring(0.7f, 300f), label = "spineAlpha",
-    )
-    val titleChars = display.name.filter { !it.isWhitespace() }.take(18)
-
-    Box(
-        modifier = Modifier
-            .width(spineW)
-            .height(spineH)
-            .graphicsLayer { this.alpha = alphaAnimated }
-            .clip(RoundedCornerShape(2.dp))
-            .background(SpineColor)
-            .border(0.5.dp, Color.Black.copy(0.08f), RoundedCornerShape(2.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
         ) {
-            Text(
-                text = "NO.%03d".format(index + 1),
-                color = Color(0xFF9A9A9A),
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            // 竖排书名
-            Column(
-                modifier = Modifier.fillMaxHeight().weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                titleChars.forEach { ch ->
-                    Text(
-                        text = ch.toString(),
-                        color = Color(0xFF333333),
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
-                }
+            val scene: @Composable () -> Unit = {
+                DimensionalShelfScene(
+                    books = books,
+                    dims = dims,
+                    position = position,
+                    selectedSlot = selectedSlot,
+                    onOpen = onBookClick,
+                    onPreview = onBookLongClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { dims.sceneHeight.toDp() })
+                        .scrollable(
+                            state = scrollState,
+                            orientation = Orientation.Horizontal,
+                            reverseDirection = true,
+                            enabled = bookCount > 1,
+                            flingBehavior = flingBehavior,
+                        ),
+                )
             }
-            // 底部空心圆点
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .border(1.dp, Color(0xFF888888), CircleShape)
-                    .background(SpineColor, CircleShape),
-            )
+            val caption: @Composable () -> Unit = {
+                ShelfCaption(
+                    book = books.getOrNull(selectedSlot),
+                    index = selectedSlot,
+                    count = bookCount,
+                    onStep = { step ->
+                        val target = (selectedSlot + step).coerceIn(0, bookCount - 1)
+                        if (target != selectedSlot) {
+                            scope.launch {
+                                val start = position.doubleValue
+                                scrollState.animateScrollBy(
+                                    ((target - start) * dragStep).toFloat(),
+                                    snapAnimation,
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            if (infoBarTop) {
+                caption()
+                scene()
+            } else {
+                scene()
+                caption()
+            }
         }
     }
 }
 
-/** 当前居中书的书名 / 作者信息条 */
+/** 书架场景：光束、投影和每本书的摆放都按像素自己算 */
 @Composable
-private fun CurrentBookBar(
-    bookItem: BookshelfBookItem?,
-    bottomPaddingPx: Int,
-    marginPx: Int,
-    density: Density,
+private fun DimensionalShelfScene(
+    books: List<BookshelfBookItem>,
+    dims: ShelfDimensions,
+    position: State<Double>,
+    selectedSlot: Int,
+    onOpen: (BookshelfBookItem) -> Unit,
+    onPreview: (BookshelfBookItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val display = bookItem?.display ?: return
+    val colors = MaterialTheme.colorScheme
+    val dark = AppConfig.isNightTheme
+    val shadowTint = Color.Black.copy(alpha = if (dark) 0.62f else 0.24f)
+    val beamColor = if (dark) colors.surface else Color.White
+
+    val slots by remember(dims, books.size) {
+        derivedStateOf { dims.slotsAround(position.value, books.lastIndex) }
+    }
+
+    Layout(
+        modifier = modifier
+            .clipToBounds()
+            .drawWithCache {
+                val beamCenter = Offset(
+                    size.width / 2f,
+                    size.height - dims.floor - dims.bodyHeight * 0.46f,
+                )
+                val beamRadius = dims.coverWidth * 2.1f
+                val beam = Brush.radialGradient(
+                    0f to beamColor.copy(alpha = if (dark) 0.10f else 0.16f),
+                    0.55f to beamColor.copy(alpha = if (dark) 0.03f else 0.05f),
+                    1f to Color.Transparent,
+                    center = beamCenter,
+                    radius = beamRadius,
+                )
+                val shadow = Brush.radialGradient(
+                    0f to shadowTint,
+                    0.42f to shadowTint.copy(alpha = shadowTint.alpha * 0.55f),
+                    1f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = 1f,
+                )
+                val shadowAngle = atan2(-dims.rise.toFloat(), dims.coverRun) * 180f / PI.toFloat()
+                val contactRadius = 3.5.dp.toPx()
+                val liftSpread = 10.dp.toPx()
+                val floorOffset = 1.dp.toPx()
+                onDrawBehind {
+                    val focus = position.value
+                    drawCircle(beam, radius = beamRadius, center = beamCenter)
+                    for (slot in slots) {
+                        val distance = (slot - focus).toFloat()
+                        val lift = dims.liftFraction(distance)
+                        val floating = smoothStep(2f * lift / AdjacentLiftFraction)
+                        val focusWeight = smoothStep(1f - abs(distance))
+                        val floatingOpacity = 0.16f + 0.32f * focusWeight
+                        val shadowOpacity = 1f - floating * (1f - floatingOpacity)
+                        val left = dims.bookLeft(distance)
+                        val centerX = left + dims.volumeWidth * 0.47f
+                        val centerY = dims.seatY() + dims.volumeHeight -
+                            dims.rise * 0.48f + floorOffset
+                        withTransform({
+                            translate(centerX, centerY)
+                            rotate(shadowAngle, pivot = Offset.Zero)
+                            scale(
+                                dims.volumeWidth * (0.57f + 0.10f * lift),
+                                contactRadius + liftSpread * lift,
+                                pivot = Offset.Zero,
+                            )
+                        }) {
+                            drawCircle(shadow, radius = 1f, center = Offset.Zero, alpha = shadowOpacity)
+                        }
+                    }
+                }
+            },
+        content = {
+            for (slot in slots) {
+                key(slot) {
+                    val book = books.getOrNull(slot) ?: return@key
+                    ShelfVolume(
+                        book = book,
+                        number = "%02d".format(slot + 1),
+                        dims = dims,
+                        position = position,
+                        slot = slot,
+                        selectedSlot = selectedSlot,
+                        withCover = abs(slot - selectedSlot) <= 2,
+                        onOpen = { onOpen(book) },
+                        onPreview = { onPreview(book) },
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val volumes = measurables.map {
+            it.measure(Constraints.fixed(dims.volumeWidth, dims.volumeHeight))
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val focus = position.value
+            volumes.forEachIndexed { index, volume ->
+                val slot = slots.first + index
+                val distance = (slot - focus).toFloat()
+                val lift = dims.liftFraction(distance)
+                val x = dims.bookLeft(distance)
+                val y = dims.seatY() - dims.lift * lift
+                volume.place(x.roundToInt(), y.roundToInt())
+            }
+        }
+    }
+}
+
+/** 一本书：书脊面 + 封面正面 + 顶面，最后按整体轮廓裁切 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShelfVolume(
+    book: BookshelfBookItem,
+    number: String,
+    dims: ShelfDimensions,
+    position: State<Double>,
+    slot: Int,
+    selectedSlot: Int,
+    withCover: Boolean,
+    onOpen: () -> Unit,
+    onPreview: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = AppConfig.isNightTheme
+    val density = LocalDensity.current
+    val display = book.display
+
+    val faceColor = lerp(colors.surfaceVariant, colors.surface, 0.62f)
+    val spineColor = lerp(faceColor, colors.onSurface, 0.055f)
+    val spineBrush = remember(spineColor, colors.surface) {
+        Brush.horizontalGradient(listOf(spineColor, lerp(spineColor, colors.surface, 0.46f)))
+    }
+    val paperColor = if (dark) {
+        lerp(faceColor, colors.onSurface, 0.18f)
+    } else {
+        lerp(faceColor, Color.White, 0.80f)
+    }
+    val ink = colors.onSurface.copy(alpha = if (dark) 0.10f else 0.13f)
+    val lineColor = colors.onSurface.copy(alpha = if (dark) 0.12f else 0.10f)
+    val light = if (dark) colors.onSurface else Color.White
+
+    val outlinePath = remember(dims) { dims.outline() }
+    val outlineShape = remember(outlinePath) {
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density,
+            ): Outline = Outline.Generic(outlinePath)
+        }
+    }
+
+    Layout(
+        modifier = Modifier
+            .clip(outlineShape)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = onPreview,
+            )
+            .drawWithCache {
+                val topFace = dims.topFace()
+                val upperCorner = Offset(0f, dims.rise.toFloat())
+                val bindingCorner = Offset(
+                    dims.spineWidth.toFloat(),
+                    (dims.rise + dims.spineTilt).toFloat(),
+                )
+                val coverTop = Offset(dims.volumeWidth.toFloat(), dims.spineTilt.toFloat())
+                val bindingFoot = Offset(bindingCorner.x, dims.volumeHeight.toFloat())
+                val paper = Brush.linearGradient(
+                    colors = listOf(paperColor, lerp(paperColor, faceColor, 0.48f)),
+                    start = upperCorner,
+                    end = Offset(dims.coverRun, 0f),
+                )
+                val outlineStroke = Stroke(0.6.dp.toPx())
+                val rimWidth = 0.9.dp.toPx()
+                val separatorWidth = 0.6.dp.toPx()
+                onDrawWithContent {
+                    drawPath(topFace, paper)
+                    drawContent()
+                    drawPath(outlinePath, ink, style = outlineStroke)
+                    drawLine(
+                        color = lineColor,
+                        start = bindingCorner,
+                        end = bindingFoot,
+                        strokeWidth = separatorWidth,
+                    )
+                    drawLine(
+                        color = lineColor.copy(alpha = lineColor.alpha * 0.75f),
+                        start = bindingCorner,
+                        end = coverTop,
+                        strokeWidth = separatorWidth,
+                    )
+                    val focusGlow = smoothStep(1f - abs(slot - position.value).toFloat())
+                    drawLine(
+                        color = light.copy(alpha = if (dark) 0.17f + focusGlow * 0.15f else 0.58f + focusGlow * 0.22f),
+                        start = upperCorner,
+                        end = Offset(dims.coverRun, 0f),
+                        strokeWidth = rimWidth,
+                    )
+                    drawLine(
+                        color = light.copy(alpha = if (dark) 0.10f + focusGlow * 0.13f else 0.35f + focusGlow * 0.22f),
+                        start = upperCorner,
+                        end = Offset(0f, (dims.rise + dims.bodyHeight).toFloat()),
+                        strokeWidth = rimWidth,
+                    )
+                }
+            },
+        content = {
+            // 书脊面：整体略微倾斜，竖排书名由 Canvas 逐字绘制
+            Box(
+                modifier = Modifier
+                    .clearAndSetSemantics { }
+                    .projectFace(1f, SpineShear)
+                    .background(spineBrush)
+                    .drawWithCache {
+                        val titleSize = (size.width * 0.52f).coerceIn(
+                            9.dp.toPx(),
+                            20.dp.toPx(),
+                        )
+                        val cellHeight = titleSize + 2.dp.toPx()
+                        val availableLength = (size.height - 44.dp.toPx()).coerceAtLeast(1f)
+                        val glyphs = spineGraphemes(
+                            display.name,
+                            (availableLength / cellHeight).toInt().coerceAtLeast(1),
+                        )
+                        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = colors.onSurface.copy(alpha = 0.92f).toArgb()
+                            typeface = Typeface.DEFAULT
+                            textAlign = Paint.Align.CENTER
+                            textSize = titleSize
+                        }
+                        val ruleY = size.height - 20.dp.toPx()
+                        val ruleInset = 2.dp.toPx()
+                        val dotCenter = Offset(size.width / 2f, size.height - 8.dp.toPx())
+                        val dotRadius = 2.dp.toPx()
+                        val dotColor = colors.onSurfaceVariant.copy(alpha = 0.36f)
+                        val centerX = size.width / 2f
+                        val firstBaseline = (size.height - (glyphs.size - 1) * cellHeight -
+                            titlePaint.ascent() - titlePaint.descent()) / 2f
+                        onDrawBehind {
+                            drawLine(
+                                color = colors.onSurface.copy(alpha = 0.09f),
+                                start = Offset(ruleInset, ruleY),
+                                end = Offset(size.width - ruleInset, ruleY),
+                                strokeWidth = 0.8.dp.toPx(),
+                            )
+                            drawCircle(dotColor, radius = dotRadius, center = dotCenter)
+                            drawIntoCanvas { canvas ->
+                                glyphs.forEachIndexed { index, glyph ->
+                                    canvas.nativeCanvas.drawText(
+                                        glyph,
+                                        centerX,
+                                        firstBaseline + index * cellHeight,
+                                        titlePaint,
+                                    )
+                                }
+                            }
+                        }
+                    },
+            ) {
+                Text(
+                    text = number,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                    color = colors.onSurfaceVariant.copy(alpha = 0.64f),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                )
+            }
+            // 封面正面：横向压扁 + 斜切，形成书块朝前立起的透视
+            Box(
+                modifier = Modifier
+                    .clearAndSetSemantics { }
+                    .projectFace(CoverProjection, CoverShear)
+                    .background(faceColor)
+                    .padding(
+                        horizontal = with(density) { (dims.coverWidth * 0.055f).toDp() },
+                        vertical = with(density) { (dims.bodyHeight * 0.035f).toDp() },
+                    ),
+            ) {
+                if (withCover) {
+                    AppBookCover(
+                        modifier = Modifier.fillMaxSize(),
+                        name = display.name,
+                        author = display.author,
+                        coverPath = display.getDisplayCover(),
+                        galleryIdentity = display.bookUrl,
+                        contentDescription = display.name,
+                        sourceOrigin = display.origin,
+                        cornerRadius = 1.dp,
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize().background(faceColor))
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val spine = measurables[0].measure(Constraints.fixed(dims.spineWidth, dims.bodyHeight))
+        val cover = measurables[1].measure(Constraints.fixed(dims.coverWidth, dims.bodyHeight))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            spine.place(0, dims.rise)
+            cover.place(dims.spineWidth, dims.rise + dims.spineTilt)
+        }
+    }
+}
+
+/** 底部信息：书名、作者、左右翻页 */
+@Composable
+private fun ShelfCaption(
+    book: BookshelfBookItem?,
+    index: Int,
+    count: Int,
+    onStep: (Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val display = book?.display
     Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            .padding(bottom = with(density) { (marginPx + bottomPaddingPx).toDp() }),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ShelfCaptionHeight)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Text(
-            text = display.name,
+            text = display?.name.orEmpty(),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!display.author.isNullOrBlank()) {
-            Text(
-                text = display.author,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Text(
+            text = display?.author.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (count > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .padding(top = 4.dp)
+                    .height(40.dp)
+                    .background(colors.onSurface.copy(alpha = 0.035f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "\u2039",
+                    modifier = Modifier.clickable { onStep(-1) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = colors.onSurfaceVariant,
+                    fontSize = 18.sp,
+                )
+                Text(
+                    text = "${index + 1} / $count",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "\u203A",
+                    modifier = Modifier.clickable { onStep(1) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = colors.onSurfaceVariant,
+                    fontSize = 18.sp,
+                )
+            }
         }
+    }
+}
+
+/** 场景尺寸：所有书本共用一套投影参数，尺寸由页面高度反推 */
+private class ShelfDimensions(
+    val viewportWidth: Float,
+    sceneHeightHint: Float,
+    widthLevel: Int,
+    heightLevel: Int,
+    spacingLevel: Int,
+    density: Density,
+) {
+    val top: Float = with(density) { 8.dp.toPx() }
+    val floor: Float = with(density) { 14.dp.toPx() }
+    private val airLeft: Float = with(density) { 6.dp.toPx() }
+    private val coverOverlap: Float = with(density) { 18.dp.toPx() }
+
+    val coverWidth: Int
+    val spineWidth: Int
+    val bodyHeight: Int
+    val pitch: Float
+    val lift: Float
+    val coverRun: Float
+    val rise: Int
+    val spineTilt: Int
+    val pull: Float
+    val volumeWidth: Int
+    val volumeHeight: Int
+    private val leftSpace: Float
+    private val rightSpace: Float
+    private val center: Float
+    val leftReach: Float
+    val rightReach: Float
+    val sceneHeight: Float
+
+    init {
+        val available = (sceneHeightHint - top - floor).coerceAtLeast(1f)
+        val widthScale = 0.90f + 0.20f * ((widthLevel.coerceIn(1, 10) - 1) / 9f)
+        // 高度档位决定整排书占页面高度的比例，默认档位就接近铺满，最高档顶满整页
+        val fillFraction = 0.88f + 0.12f * ((heightLevel.coerceIn(1, 10) - 1) / 9f)
+        // 书体轮廓高度 ≈ 书体高 × (1 + 0.175 × widthScale)，再叠上抬起量；
+        // 用这个比例反推书体高，整排书正好铺满页面高度。
+        val bodyRatio = 1f + 0.175f * widthScale + LiftFraction
+        val body = (available * fillFraction / bodyRatio).roundToInt().coerceAtLeast(1)
+        bodyHeight = body
+        coverWidth = (body / 1.60f * widthScale).roundToInt().coerceAtLeast(1)
+        val spineRaw = (coverWidth * 0.135f).coerceAtLeast(with(density) { 12.dp.toPx() })
+        spineWidth = spineRaw.roundToInt().coerceAtLeast(1)
+        val gap = with(density) { (9.dp + (spacingLevel.coerceIn(1, 10) - 1).dp).toPx() }
+        pitch = (spineWidth + gap).coerceAtLeast(1f)
+        lift = body * LiftFraction
+        coverRun = coverWidth * CoverProjection
+        rise = (coverWidth * -CoverShear).roundToInt()
+        spineTilt = (spineWidth * SpineShear).roundToInt()
+        pull = coverRun * 0.37f
+        volumeWidth = (spineWidth + coverRun).roundToInt()
+        volumeHeight = rise + spineTilt + bodyHeight
+        leftSpace = (airLeft + pull + spineWidth - pitch).coerceAtLeast(pitch * 0.34f)
+        rightSpace = (spineWidth + coverRun - coverOverlap - pitch - pull)
+            .coerceAtLeast(pitch * 0.34f)
+        center = (viewportWidth - volumeWidth) / 2f + pull
+        leftReach = ((center - leftSpace + volumeWidth) / pitch).coerceAtLeast(0f)
+        rightReach = ((viewportWidth - center - rightSpace) / pitch).coerceAtLeast(0f)
+        sceneHeight = volumeHeight + top + lift + floor
+    }
+
+    fun seatY(): Float = top + lift
+
+    fun liftFraction(distance: Float): Float {
+        val fromFocus = abs(distance)
+        val focused = smoothStep((0.88f - fromFocus) / 0.88f)
+        val adjacent = smoothStep(1f - abs(fromFocus - 1f)) * AdjacentLiftFraction
+        return focused + adjacent
+    }
+
+    fun bookLeft(distance: Float): Float {
+        val fromFocus = abs(distance)
+        val spread = (if (distance < 0f) -leftSpace else rightSpace) * smoothStep(fromFocus)
+        val pullWeight = smoothStep((1f - fromFocus) / 0.88f)
+        return center + distance * pitch + spread - pull * pullWeight
+    }
+
+    fun slotsAround(focus: Double, lastSlot: Int): IntRange {
+        val first = floor(focus - leftReach).toInt() - 1
+        val last = ceil(focus + rightReach).toInt() + 1
+        return first.coerceIn(0, lastSlot)..last.coerceIn(0, lastSlot)
+    }
+
+    fun topFace(): Path = Path().apply {
+        moveTo(0f, rise.toFloat())
+        lineTo(coverRun, 0f)
+        lineTo(volumeWidth.toFloat(), spineTilt.toFloat())
+        lineTo(spineWidth.toFloat(), (rise + spineTilt).toFloat())
+        close()
+    }
+
+    fun outline(): Path = Path().apply {
+        moveTo(0f, rise.toFloat())
+        lineTo(coverRun, 0f)
+        lineTo(volumeWidth.toFloat(), spineTilt.toFloat())
+        lineTo(volumeWidth.toFloat(), (bodyHeight + spineTilt).toFloat())
+        lineTo(spineWidth.toFloat(), volumeHeight.toFloat())
+        lineTo(0f, (rise + bodyHeight).toFloat())
+        close()
+    }
+}
+
+private fun smoothStep(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun spineGraphemes(title: String, limit: Int): List<String> {
+    val text = title.trim().replace(Regex("\\s+"), " ")
+    if (text.isEmpty()) return emptyList()
+    val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
+    return buildList {
+        var start = breaks.first()
+        repeat(limit) { index ->
+            val end = breaks.next()
+            if (end == BreakIterator.DONE) return@buildList
+            add(if (limit > 1 && index == limit - 1 && end < text.length) "…" else text.substring(start, end))
+            start = end
+        }
+    }
+}
+
+/** 正面投影：先按 scale 横向压缩，再按 shear 斜切，形成书块的透视 */
+private fun Modifier.projectFace(scale: Float, shear: Float) = drawWithCache {
+    val projection = Matrix().apply {
+        this[0, 0] = scale
+        this[0, 1] = shear
+    }
+    onDrawWithContent {
+        withTransform({ transform(projection) }) { this@onDrawWithContent.drawContent() }
+    }
+}
+
+private fun nearestSlot(position: Double, count: Int): Int =
+    position.roundToInt().coerceIn(0, count - 1)
+
+/** 甩动：先带一点惯性，再吸附到最近一本；手感参数与参考实现一致 */
+private class ShelfFlingBehavior(
+    private val position: State<Double>,
+    private val bookCount: Int,
+    private val dragStep: Float,
+    private val minimumVelocity: Float,
+    private val snapAnimation: AnimationSpec<Float>,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val start = position.value
+        val speed = abs(initialVelocity)
+        val travelLimit = dragStep * 4f
+        val carry = if (speed >= minimumVelocity) {
+            (initialVelocity * 0.24f).coerceIn(-travelLimit, travelLimit)
+        } else {
+            0f
+        }
+        val target = nearestSlot(start + carry.toDouble() / dragStep, bookCount)
+        val travel = ((target - start) * dragStep).toFloat()
+        if (abs(travel) < 0.001f) return 0f
+
+        val animation = if (carry * travel > 0f) {
+            val duration = (abs(travel) * 2650f / speed).roundToInt().coerceIn(260, 460)
+            val slope = (speed * (duration / 1000f) / abs(travel)).coerceIn(1.5f, 3f)
+            tween(durationMillis = duration, easing = Easing { t ->
+                t * (slope + t * (3f - 2f * slope + t * (slope - 2f)))
+            })
+        } else {
+            snapAnimation
+        }
+
+        var remainingVelocity = 0f
+        AnimationState(initialValue = 0f).animateTo(travel, animation) {
+            val delta = (value + (start - position.value) * dragStep).toFloat()
+            val consumed = this@performFling.scrollBy(delta)
+            if (abs(delta - consumed) > 0.5f) {
+                remainingVelocity = velocity
+                cancelAnimation()
+            }
+        }
+        return remainingVelocity
     }
 }
