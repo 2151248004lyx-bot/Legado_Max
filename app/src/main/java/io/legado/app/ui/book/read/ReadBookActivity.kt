@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
@@ -298,7 +299,12 @@ class ReadBookActivity :
         // 选区放大镜由浮层自绘，接上阅读视图（浮层在手柄之上，布局里位于手柄后面）
         binding.selectionMagnifier.readView = binding.readView
         binding.readView.magnifierOverlay = binding.selectionMagnifier
-        window.setBackgroundDrawable(null)
+        // 首帧窗口底色直接铺阅读页的均色：从书架切过来时不会先闪一下白底/黑底，
+        // 等 ReadView 画出正文，看起来就是同一张纸上的字浮现出来
+        val firstFrameBg = ReadBookConfig.bgMeanColor
+        window.setBackgroundDrawable(
+            if (firstFrameBg != 0) ColorDrawable(firstFrameBg) else null
+        )
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {

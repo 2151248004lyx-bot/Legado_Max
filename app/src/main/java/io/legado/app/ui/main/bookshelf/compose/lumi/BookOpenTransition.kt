@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
 import io.legado.app.ui.theme.AppDimens
 import io.legado.app.ui.widget.components.AppBookCover
@@ -45,6 +46,7 @@ import io.legado.app.ui.widget.components.AppDrawablePainter
 internal fun BookOpenTransition(
     bookItem: BookshelfBookItem?,
     coverDrawable: Drawable? = null,
+    pageColor: Color = readingPageColor(),
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,29 +78,17 @@ internal fun BookOpenTransition(
                 .background(Color.Black),
         )
 
-        // 内书页：封面翻开后露出，左右摊开两页 + 中间书脊
+        // 掀开后的"页面"：直接铺阅读页的底色。
+        // 不再画假的左右两页和书脊——那会被当成"停在某一页"，随后切到阅读页时闪一下。
+        // 底色与阅读页一致，切过去时只是文字浮现，观感是连续的。
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val p = progress.value
-                    alpha = pageAlpha(p)
-                    val s = pageScale(p)
-                    scaleX = s
-                    scaleY = s
-                },
-        ) {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xE7D3A6)))
-                Box(
-                    Modifier
-                        .width(1.5.dp)
-                        .fillMaxHeight()
-                        .background(Color(0xB9A97F)),
-                )
-                Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xDFC99A)))
-            }
-        }
+                    alpha = pageAlpha(progress.value)
+                }
+                .background(pageColor),
+        )
 
         // 封面：沿左中缝翻开，优先复用已加载的 Drawable
         Box(
@@ -155,12 +145,19 @@ private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 private fun zoomScale(p: Float): Float = lerp(0.55f, 1.0f, ease(ramp(p, 0f, 0.35f)))
 
 /** 沿左中缝轻掀：只翻小角度，慢起慢收，不整页甩到背面 */
-private fun flipDegrees(p: Float): Float = -70f * ease(ramp(p, 0.32f, 0.82f))
+private fun flipDegrees(p: Float): Float = -70f * ease(ramp(p, 0.30f, 0.74f))
 
-private fun coverAlpha(p: Float): Float = 1f - ramp(p, 0.82f, 1f)
+/** 封面翻到位后淡出，底下已经是一整块阅读底色 */
+private fun coverAlpha(p: Float): Float = 1f - ramp(p, 0.70f, 0.92f)
 
-private fun pageAlpha(p: Float): Float = ease(ramp(p, 0.5f, 0.9f))
+/** 底色只在封面快翻平的时候浮现，避免中途看到"半页纸" */
+private fun pageAlpha(p: Float): Float = ease(ramp(p, 0.62f, 0.92f))
 
-private fun pageScale(p: Float): Float = lerp(0.97f, 1f, ramp(p, 0.5f, 0.9f))
+private fun maskAlpha(p: Float): Float = lerp(0.10f, 0.5f, ramp(p, 0.2f, 1f))
 
-private fun maskAlpha(p: Float): Float = lerp(0.15f, 0.65f, ramp(p, 0.2f, 1f))
+/** 阅读页底色：取阅读配置里当前背景的均色，没初始化过就退回浅灰纸色 */
+@Composable
+internal fun readingPageColor(): Color {
+    val mean = ReadBookConfig.bgMeanColor
+    return if (mean != 0) Color(mean) else Color(0xFFEEEEEE)
+}

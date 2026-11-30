@@ -1,10 +1,16 @@
 package io.legado.app.ui.main.bookshelf.style1.books
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
@@ -37,6 +43,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,25 +60,31 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
+import io.legado.app.ui.main.bookshelf.compose.lumi.BookOpenTransition
 import io.legado.app.ui.widget.components.AppBookCover
+import io.legado.app.ui.widget.components.loadCoverDrawable
 import java.text.BreakIterator
 import kotlin.math.PI
 import kotlin.math.abs
@@ -170,7 +183,13 @@ internal fun Bookshelf3DShelfContent(
             ShelfFlingBehavior(position, bookCount, dragStep, minimumVelocity, snapAnimation)
         }
         val scope = rememberCoroutineScope()
+        // 抽书：点中一本书后它先抬起来、朝观众抽出来，抽到位才开始翻封面。
+        // 翻封面这一层只铺阅读页底色，不再画假的纸页停留，最后直接切进阅读界面。
+        var openingSlot by remember { mutableStateOf<Int?>(null) }
+        var openingItem by remember { mutableStateOf<BookshelfBookItem?>(null) }
+        val pull = remember { Animatable(0f) }
 
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
         ) {
@@ -180,7 +199,29 @@ internal fun Bookshelf3DShelfContent(
                     dims = dims,
                     position = position,
                     selectedSlot = selectedSlot,
-                    onOpen = onBookClick,
+                    onOpen = { slot, book ->
+                        if (openingItem == null) {
+                            openingSlot = slot
+                            scope.launch {
+                                // 点的不是中间那本：先把那本滑到中间，再抽，动作才顺
+                                val start = position.doubleValue
+                                if (abs(start - slot) > 0.15) {
+                                    scrollState.animateScrollBy(
+                                        ((slot - start) * dragStep).toFloat(),
+                                        tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                    )
+                                }
+                                pull.snapTo(0f)
+                                pull.animateTo(
+                                    1f,
+                                    tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                )
+                                openingItem = book
+                            }
+                        }
+                    },
+                    pullSlot = openingSlot,
+                    pullProgress = { pull.value },
                     onPreview = onBookLongClick,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -221,6 +262,18 @@ internal fun Bookshelf3DShelfContent(
                 caption()
             }
         }
+        BookOpenTransition(
+            bookItem = openingItem,
+            onFinished = {
+                val target = openingItem
+                openingItem = null
+                openingSlot = null
+                scope.launch { pull.snapTo(0f) }
+                target?.let(onBookClick)
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        }
     }
 }
 
@@ -231,8 +284,10 @@ private fun DimensionalShelfScene(
     dims: ShelfDimensions,
     position: State<Double>,
     selectedSlot: Int,
-    onOpen: (BookshelfBookItem) -> Unit,
+    onOpen: (Int, BookshelfBookItem) -> Unit,
     onPreview: (BookshelfBookItem) -> Unit,
+    pullSlot: Int? = null,
+    pullProgress: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -312,7 +367,8 @@ private fun DimensionalShelfScene(
                             slot = slot,
                             selectedSlot = selectedSlot,
                             withCover = abs(slot - selectedSlot) <= 2,
-                            onOpen = { onOpen(book) },
+                            pull = if (slot == pullSlot) pullProgress else null,
+                            onOpen = { onOpen(slot, book) },
                             onPreview = { onPreview(book) },
                         )
                     }
@@ -348,6 +404,7 @@ private fun ShelfVolume(
     slot: Int,
     selectedSlot: Int,
     withCover: Boolean,
+    pull: (() -> Float)? = null,
     onOpen: () -> Unit,
     onPreview: () -> Unit,
 ) {
@@ -357,9 +414,46 @@ private fun ShelfVolume(
     val display = book.display
 
     val faceColor = lerp(colors.surfaceVariant, colors.surface, 0.62f)
-    val spineColor = lerp(faceColor, colors.onSurface, 0.055f)
-    val spineBrush = remember(spineColor, colors.surface) {
-        Brush.horizontalGradient(listOf(spineColor, lerp(spineColor, colors.surface, 0.46f)))
+    // 书脊染色：取这本书封面主色，再压成"染过色的纸"。取不到封面（无图/连不上/开了统一默认封面）
+    // 时按书名散列挑一个固定色相——同一本书的颜色不会随重进页面而变。
+    val context = LocalContext.current
+    val tintKey = display.getDisplayCover() ?: display.bookUrl
+    var coverTint by remember(tintKey) { mutableStateOf(coverTintCache[tintKey]) }
+    LaunchedEffect(tintKey) {
+        if (coverTint == null && !coverTintMiss.contains(tintKey)) {
+            val drawable = if (AppConfig.useDefaultCover) {
+                null
+            } else {
+                loadCoverDrawable(
+                    context = context,
+                    path = tintKey,
+                    sourceOrigin = display.origin,
+                    loadOnlyWifi = false,
+                    requestSize = IntSize(20, 28),
+                )
+            }
+            val sampled = drawable?.let { averageCoverColor(it) }
+            if (sampled != null) {
+                coverTintCache[tintKey] = sampled
+            } else {
+                coverTintMiss.add(tintKey)
+            }
+            coverTint = sampled
+        }
+    }
+    val spineTint = remember(coverTint, tintKey, dark) {
+        paperTint(coverTint ?: fallbackTint(display.name), dark)
+    }
+    val spineColor = lerp(faceColor, spineTint, if (dark) 0.72f else 0.84f)
+    val spineBrush = remember(spineColor, colors.surface, colors.onSurface) {
+        // 左缘压暗、右缘提亮，让窄窄的书脊也有一点圆柱受光的感觉
+        Brush.horizontalGradient(
+            listOf(
+                lerp(spineColor, colors.onSurface, 0.10f),
+                spineColor,
+                lerp(spineColor, colors.surface, 0.34f),
+            )
+        )
     }
     val paperColor = if (dark) {
         lerp(faceColor, colors.onSurface, 0.18f)
@@ -383,6 +477,17 @@ private fun ShelfVolume(
 
     Layout(
         modifier = Modifier
+            .graphicsLayer {
+                val p = pull?.invoke() ?: 0f
+                if (p > 0f) {
+                    // 抽书：整本抬起、朝观众放大，底部为轴，像真从架上抽出来
+                    transformOrigin = TransformOrigin(0.5f, 0.9f)
+                    val s = 1f + 0.24f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = -dims.lift * 0.55f * p
+                }
+            }
             .clip(outlineShape)
             .combinedClickable(
                 onClick = onOpen,
@@ -464,7 +569,7 @@ private fun ShelfVolume(
                         val ruleInset = 2.dp.toPx()
                         val dotCenter = Offset(size.width / 2f, size.height - 8.dp.toPx())
                         val dotRadius = 2.dp.toPx()
-                        val dotColor = colors.onSurfaceVariant.copy(alpha = 0.36f)
+                        val dotColor = lerp(spineTint, colors.onSurface, 0.34f).copy(alpha = 0.60f)
                         val centerX = size.width / 2f
                         val firstBaseline = (size.height - (glyphs.size - 1) * cellHeight -
                             titlePaint.ascent() - titlePaint.descent()) / 2f
@@ -700,6 +805,65 @@ private class ShelfDimensions(
         lineTo(0f, (rise + bodyHeight).toFloat())
         close()
     }
+}
+
+/** 书脊染色的内存缓存：同一本书只取一次封面、只算一次平均色 */
+private val coverTintCache = HashMap<String, Color>()
+private val coverTintMiss = HashSet<String>()
+
+/** 没有可用封面时的兜底色：按书名散列取固定色相，保证颜色稳定 */
+private fun fallbackTint(seed: String): Color {
+    val hues = floatArrayOf(12f, 36f, 54f, 162f, 192f, 214f, 264f, 328f)
+    val index = (seed.hashCode() and 0x7fffffff) % hues.size
+    return Color.hsv(hues[index], 0.34f, 0.72f)
+}
+
+/** 把任意色压成"染过色的纸"：留色相、降饱和、把明度拉进书脊可读的范围 */
+private fun paperTint(color: Color, dark: Boolean): Color {
+    val hsv = FloatArray(3)
+    AndroidColor.colorToHSV(color.toArgb(), hsv)
+    val saturation = (hsv[1] * 0.85f).coerceIn(0.14f, 0.52f)
+    val value = if (dark) {
+        (hsv[2] * 0.32f + 0.15f).coerceIn(0.15f, 0.40f)
+    } else {
+        (hsv[2] * 0.40f + 0.47f).coerceIn(0.54f, 0.93f)
+    }
+    return Color.hsv(hsv[0], saturation, value)
+}
+
+/** 封面缩成 20×28 再算平均色，跳过透明与近黑/近白像素，避免书脊发灰发脏 */
+private fun averageCoverColor(drawable: Drawable): Color? {
+    val width = 20
+    val height = 28
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    drawable.setBounds(0, 0, width, height)
+    drawable.draw(AndroidCanvas(bitmap))
+    var red = 0.0
+    var green = 0.0
+    var blue = 0.0
+    var count = 0
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val pixel = bitmap.getPixel(x, y)
+            if (AndroidColor.alpha(pixel) < 200) continue
+            val r = AndroidColor.red(pixel)
+            val g = AndroidColor.green(pixel)
+            val b = AndroidColor.blue(pixel)
+            val brightness = (r + g + b) / 3
+            if (brightness < 26 || brightness > 236) continue
+            red += r
+            green += g
+            blue += b
+            count++
+        }
+    }
+    bitmap.recycle()
+    if (count == 0) return null
+    return Color(
+        red = (red / count / 255.0).toFloat(),
+        green = (green / count / 255.0).toFloat(),
+        blue = (blue / count / 255.0).toFloat(),
+    )
 }
 
 private fun smoothStep(value: Float): Float {
