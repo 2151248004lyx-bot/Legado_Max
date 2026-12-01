@@ -199,7 +199,11 @@ internal fun Bookshelf3DShelfContent(
         var pendingReset by remember { mutableStateOf(false) }
         var sceneOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         var openingRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        val pull = remember { Animatable(0f) }
+        // 一条时间轴管到底：前 35% 抽书（3D 抬书转体），后 65% 封面长满整屏。
+        // 以前是"抽完 -> 再起一段放大"，中间必然空一拍，而且第二段起点比第一段终点大，
+        // 看起来就是书停一下、然后一张更大的封面蹦出来。
+        val openProgress = remember { Animatable(0f) }
+        val pullEnd = 0.35f
 
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner, pendingReset) {
@@ -209,7 +213,7 @@ internal fun Bookshelf3DShelfContent(
                     openingItem = null
                     openingSlot = null
                     openingRect = null
-                    scope.launch { pull.snapTo(0f) }
+                    scope.launch { openProgress.snapTo(0f) }
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -237,31 +241,31 @@ internal fun Bookshelf3DShelfContent(
                                         tween(durationMillis = 200, easing = FastOutSlowInEasing),
                                     )
                                 }
-                                pull.snapTo(0f)
-                                // 带一点回弹的抽书：起手快、到位微微一顿再稳住，不是匀速滑出
-                                pull.animateTo(
-                                    1f,
-                                    spring(
-                                        dampingRatio = 0.70f,
-                                        stiffness = 560f,
-                                    ),
-                                )
-                                // 抽出的书最终落在哪：按抽书动画的 pivot(0.5,0.9)、1.24 倍、上移量反推
+                                // 抽出的书最终落在哪：按抽书变换的 pivot(0.5,0.9)、1.26 倍、上移量反推
+                                val placedTop = dims.seatY() - dims.lift * dims.liftFraction(0f)
                                 val left = sceneOrigin.x + dims.bookLeft(0f)
-                                val w = dims.volumeWidth * 1.24f
-                                val h = dims.volumeHeight * 1.24f
+                                val w = dims.volumeWidth * 1.26f
+                                val h = dims.volumeHeight * 1.26f
                                 val pivotX = left + dims.volumeWidth / 2f
-                                val pivotY = sceneOrigin.y + dims.seatY() + dims.volumeHeight * 0.9f
-                                val top = pivotY - h * 0.9f - dims.lift * 0.55f
+                                val pivotY = sceneOrigin.y + placedTop + dims.volumeHeight * 0.9f
+                                val top = pivotY - h * 0.9f - dims.lift * 0.60f
                                 openingRect = androidx.compose.ui.geometry.Rect(
                                     pivotX - w / 2f, top, pivotX + w / 2f, top + h,
                                 )
                                 openingItem = book
+                                openProgress.snapTo(0f)
+                                // 抽书 + 放大共用一条曲线：560ms 一口气走完，中间不重启、不停顿
+                                openProgress.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+                                val target = book
+                                OpenCoverHandoff.bitmap = coverBitmaps[target.key]
+                                pendingReset = true
+                                onBookClick(target)
                             }
                         }
                     },
                     pullSlot = openingSlot,
-                    pullProgress = { pull.value },
+                    pullProgress = { (openProgress.value / pullEnd).coerceIn(0f, 1f) },
+                    hideSlot = if (openProgress.value >= pullEnd) openingSlot else null,
                     onCoverReady = { key, bitmap -> coverBitmaps[key] = bitmap },
                     onPreview = onBookLongClick,
                     modifier = Modifier
@@ -304,26 +308,12 @@ internal fun Bookshelf3DShelfContent(
                 caption()
             }
         }
-        // 转场的封面从"书架上那本书"的实际尺寸长起来，而不是凭空在半屏出现
-        val openStartScale = remember(dims, pageWidthPx) {
-            (dims.coverWidth * 1.24f / pageWidthPx).coerceIn(0.25f, 0.75f)
-        }
         BookCoverLift(
             bookItem = openingItem,
             coverBitmap = openingItem?.let { coverBitmaps[it.key] },
-            startScale = openStartScale,
             startRect = openingRect,
-            onFinished = {
-                val target = openingItem
-                // 封面已铺满整屏：把这同一张图交给阅读页当第一帧，
-                // 阅读页在真实正文上把它翻开——中间不再有假纸页、也不再闪
-                OpenCoverHandoff.bitmap = target?.let { coverBitmaps[it.key] }
-                // 关键：这里**不能**把封面清掉。阅读页冷启动期间书架窗口是冻结的，
-                // 一旦先撤掉封面，就会先露出正常书架、再跳出阅读页的封面——那一下就是"卡一下"。
-                // 转场状态留到回到书架（ON_RESUME）再清。
-                pendingReset = true
-                target?.let(onBookClick)
-            },
+            progress = openProgress.value,
+            pullEnd = pullEnd,
             modifier = Modifier.fillMaxSize(),
         )
         }
@@ -341,6 +331,7 @@ private fun DimensionalShelfScene(
     onPreview: (BookshelfBookItem) -> Unit,
     pullSlot: Int? = null,
     pullProgress: () -> Float = { 0f },
+    hideSlot: Int? = null,
     onCoverReady: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -421,7 +412,9 @@ private fun DimensionalShelfScene(
                             slot = slot,
                             selectedSlot = selectedSlot,
                             withCover = abs(slot - selectedSlot) <= 2,
-                            pull = if (slot == pullSlot) pullProgress else null,
+                            // 组合期读进度：放在 graphicsLayer 里读，图层收不到失效通知，抽书动画就等于没跑
+                            pull = if (slot == pullSlot) pullProgress() else 0f,
+                            hidden = slot == hideSlot,
                             onOpen = { onOpen(slot, book) },
                             onPreview = { onPreview(book) },
                             onCoverReady = { bitmap -> onCoverReady(book.key, bitmap) },
@@ -459,7 +452,8 @@ private fun ShelfVolume(
     slot: Int,
     selectedSlot: Int,
     withCover: Boolean,
-    pull: (() -> Float)? = null,
+    pull: Float = 0f,
+    hidden: Boolean = false,
     onOpen: () -> Unit,
     onPreview: () -> Unit,
     onCoverReady: (android.graphics.Bitmap) -> Unit = {},
@@ -538,7 +532,8 @@ private fun ShelfVolume(
                 // 离屏层，正好落在点击那一帧上，看起来就是"点一下卡一下"
                 transformOrigin = TransformOrigin(0.5f, 0.9f)
                 cameraDistance = 10.dp.toPx()
-                val p = pull?.invoke() ?: 0f
+                alpha = if (hidden) 0f else 1f
+                val p = pull
                 if (p > 0f) {
                     // 抽书：整本抬起、朝观众放大并转体，底部为轴，像真从架上抽出来
                     val s = 1f + 0.26f * p

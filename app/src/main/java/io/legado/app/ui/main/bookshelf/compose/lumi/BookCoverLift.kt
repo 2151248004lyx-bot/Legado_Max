@@ -1,10 +1,6 @@
 package io.legado.app.ui.main.bookshelf.compose.lumi
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,8 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
@@ -22,71 +16,62 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
 
 /**
- * 抽书后的最后一程：封面**容器**从"书架上那本已经抽出来的书"的实际矩形长到整屏，
- * 图始终在容器里按 Crop 填满——所以看到的是整本封面被逐步放大、裁切，而不是
- * 先跳出一块"封面中心放大图"再变大（那是以前看起来卡一下的原因）。
- *
- * 长满后交给阅读页：阅读页第一帧就是这张满屏封面，由它在真实正文上把封面翻开。
+ * 抽书之后的后半段，和抽书共用一条进度：
+ * progress <= pullEnd 时不画（这 35% 由 3D 书自己抬起、转体）；
+ * 之后封面**容器**从"抽出来那本书"的矩形长到整屏，图始终按 Crop 填满容器，
+ * 看到的是整张封面被逐步放大，不会先蹦出一块裁切图。
+ * 交接那一帧容器正好等于书的矩形、角度从 -14° 衰减到 0，看不出换人。
  */
 @Composable
 internal fun BookCoverLift(
     bookItem: BookshelfBookItem?,
     coverBitmap: Bitmap?,
-    startScale: Float,
-    onFinished: () -> Unit,
+    startRect: Rect?,
+    progress: Float,
+    pullEnd: Float,
     modifier: Modifier = Modifier,
-    startRect: Rect? = null,
 ) {
-    if (bookItem == null) {
+    val p2 = if (progress <= pullEnd) 0f else
+        ((progress - pullEnd) / (1f - pullEnd)).coerceIn(0f, 1f)
+    if (bookItem == null || coverBitmap == null || p2 <= 0f) {
         Box(modifier = modifier)
         return
-    }
-    // 没拿到位图（HTML 封面/默认封面）：不硬等，直接进阅读页，由阅读页自己淡入
-    if (coverBitmap == null) {
-        LaunchedEffect(bookItem.key) { onFinished() }
-        Box(modifier = modifier)
-        return
-    }
-    val progress = remember { Animatable(0f) }
-    // 长满之后再极慢地继续推近一点点：阅读页冷启动那一小段不是死停，画面还在动
-    val drift = remember { Animatable(0f) }
-    LaunchedEffect(bookItem.key) {
-        progress.snapTo(0f)
-        drift.snapTo(0f)
-        progress.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
-        onFinished()
-        drift.animateTo(1f, tween(durationMillis = 700, easing = LinearEasing))
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
-        val start = startRect
-        val startW = start?.width ?: (screenW * startScale)
-        val startH = start?.height ?: (screenW * startScale * 1.4f)
-        val startCx = start?.center?.x ?: (screenW / 2f)
-        val startCy = start?.center?.y ?: (screenH / 2f)
+        val startW = startRect?.width ?: (screenW * 0.30f)
+        val startH = startRect?.height ?: (screenW * 0.30f * 1.4f)
+        val startCx = startRect?.center?.x ?: (screenW / 2f)
+        val startCy = startRect?.center?.y ?: (screenH / 2f)
 
-        val p = progress.value
-        val push = 1f + 0.035f * drift.value
-        val w = (startW + (screenW - startW) * p) * push
-        val h = (startH + (screenH - startH) * p) * push
-        val cx = startCx + (screenW / 2f - startCx) * p
-        val cy = startCy + (screenH / 2f - startCy) * p
+        val w = startW + (screenW - startW) * p2
+        val h = startH + (screenH - startH) * p2
+        val cx = startCx + (screenW / 2f - startCx) * p2
+        val cy = startCy + (screenH / 2f - startCy) * p2
+        // 起手那 18% 把书的 -14° 转体收回正向，交接不生硬
+        val tilt = -14f * (1f - (p2 / 0.18f).coerceIn(0f, 1f))
 
-        // 书架在背后很快压暗，注意力收到封面上
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (0.40f * (p / 0.25f)).coerceAtMost(0.40f) }
+                .graphicsLayer { alpha = (0.40f * (p2 / 0.25f)).coerceAtMost(0.40f) }
                 .background(Color.Black),
         )
         Box(
             modifier = Modifier
-                .offsetPx(cx - w / 2f, cy - h / 2f)
+                .graphicsLayer {
+                    translationX = cx - w / 2f
+                    translationY = cy - h / 2f
+                    rotationY = tilt
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                    cameraDistance = 10.dp.toPx()
+                }
                 .size(with(density) { w.toDp() }, with(density) { h.toDp() })
                 .clipToBounds(),
         ) {
@@ -99,11 +84,3 @@ internal fun BookCoverLift(
         }
     }
 }
-
-/** 按像素偏移，不经过 dp 换算的取整误差 */
-private fun Modifier.offsetPx(x: Float, y: Float): Modifier = this.then(
-    Modifier.graphicsLayer {
-        translationX = x
-        translationY = y
-    },
-)
