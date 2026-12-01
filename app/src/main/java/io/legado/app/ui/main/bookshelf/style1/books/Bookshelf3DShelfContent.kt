@@ -242,8 +242,8 @@ internal fun Bookshelf3DShelfContent(
                                 pull.animateTo(
                                     1f,
                                     spring(
-                                        dampingRatio = 0.62f,
-                                        stiffness = Spring.StiffnessMediumLow,
+                                        dampingRatio = 0.70f,
+                                        stiffness = 560f,
                                     ),
                                 )
                                 // 抽出的书最终落在哪：按抽书动画的 pivot(0.5,0.9)、1.24 倍、上移量反推
@@ -536,16 +536,18 @@ private fun ShelfVolume(
     Layout(
         modifier = Modifier
             .graphicsLayer {
+                // 3D 相关属性常驻：第一帧点下去才从"2D 图层"切到"3D 图层"会多算一次
+                // 离屏层，正好落在点击那一帧上，看起来就是"点一下卡一下"
+                transformOrigin = TransformOrigin(0.5f, 0.9f)
+                cameraDistance = 10.dp.toPx()
                 val p = pull?.invoke() ?: 0f
                 if (p > 0f) {
                     // 抽书：整本抬起、朝观众放大并转体，底部为轴，像真从架上抽出来
-                    transformOrigin = TransformOrigin(0.5f, 0.9f)
                     val s = 1f + 0.26f * p
                     scaleX = s
                     scaleY = s
                     translationY = -dims.lift * 0.60f * p
                     rotationY = -14f * p
-                    cameraDistance = 10.dp.toPx()
                 }
             }
             .clip(outlineShape)
