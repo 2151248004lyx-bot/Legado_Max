@@ -238,9 +238,13 @@ internal fun Bookshelf3DShelfContent(
                                     )
                                 }
                                 pull.snapTo(0f)
+                                // 带一点回弹的抽书：起手快、到位微微一顿再稳住，不是匀速滑出
                                 pull.animateTo(
                                     1f,
-                                    tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                    spring(
+                                        dampingRatio = 0.62f,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
                                 )
                                 // 抽出的书最终落在哪：按抽书动画的 pivot(0.5,0.9)、1.24 倍、上移量反推
                                 val left = sceneOrigin.x + dims.bookLeft(0f)
@@ -534,12 +538,14 @@ private fun ShelfVolume(
             .graphicsLayer {
                 val p = pull?.invoke() ?: 0f
                 if (p > 0f) {
-                    // 抽书：整本抬起、朝观众放大，底部为轴，像真从架上抽出来
+                    // 抽书：整本抬起、朝观众放大并转体，底部为轴，像真从架上抽出来
                     transformOrigin = TransformOrigin(0.5f, 0.9f)
-                    val s = 1f + 0.24f * p
+                    val s = 1f + 0.26f * p
                     scaleX = s
                     scaleY = s
-                    translationY = -dims.lift * 0.55f * p
+                    translationY = -dims.lift * 0.60f * p
+                    rotationY = -14f * p
+                    cameraDistance = 10.dp.toPx()
                 }
             }
             .clip(outlineShape)

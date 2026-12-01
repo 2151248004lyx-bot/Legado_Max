@@ -3,6 +3,7 @@ package io.legado.app.ui.main.bookshelf.compose.lumi
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,10 +50,14 @@ internal fun BookCoverLift(
         return
     }
     val progress = remember { Animatable(0f) }
+    // 长满之后再极慢地继续推近一点点：阅读页冷启动那一小段不是死停，画面还在动
+    val drift = remember { Animatable(0f) }
     LaunchedEffect(bookItem.key) {
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+        drift.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
         onFinished()
+        drift.animateTo(1f, tween(durationMillis = 700, easing = LinearEasing))
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth.toFloat()
@@ -78,7 +83,7 @@ internal fun BookCoverLift(
                     .graphicsLayer {
                         val p = progress.value
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        val s = s0 + (1f - s0) * p
+                        val s = (s0 + (1f - s0) * p) * (1f + 0.035f * drift.value)
                         scaleX = s
                         scaleY = s
                         translationX = dx0 * (1f - p)

@@ -2262,11 +2262,24 @@ class ReadBookActivity :
     /** 阅读页内的开书：把书架交接过来的满屏封面像书页一样翻开，露出下面已成形的正文 */
     private fun showCoverFlip(coverBitmap: android.graphics.Bitmap) {
         val root = binding.root as? android.view.ViewGroup ?: return
+        // 翻页时压在纸面上的影子：封面转过去时纸面被扫过一道暗，比单纯转一下更像纸
+        val shade = android.view.View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x7A000000, 0x00000000),
+            )
+            alpha = 0f
+        }
         val cover = android.widget.ImageView(this).apply {
             scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
             setImageBitmap(coverBitmap)
             isClickable = true
         }
+        val lp = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        root.addView(shade, lp)
         root.addView(
             cover,
             android.view.ViewGroup.LayoutParams(
@@ -2279,19 +2292,27 @@ class ReadBookActivity :
             cover.pivotY = cover.height / 2f
             cover.cameraDistance =
                 12f * resources.displayMetrics.density * resources.displayMetrics.scaledDensity
-            val flip = android.animation.ObjectAnimator.ofFloat(cover, "rotationY", 0f, -89f).apply {
-                duration = 340L
-                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            val flip = android.animation.ObjectAnimator.ofFloat(cover, "rotationY", 0f, -88f).apply {
+                duration = 380L
+                interpolator = android.view.animation.DecelerateInterpolator(1.35f)
             }
             val fade = android.animation.ObjectAnimator.ofFloat(cover, "alpha", 1f, 0f).apply {
-                startDelay = 120L
-                duration = 220L
+                startDelay = 150L
+                duration = 230L
+            }
+            val shadeIn = android.animation.ObjectAnimator.ofFloat(shade, "alpha", 0f, 0.55f).apply {
+                duration = 130L
+            }
+            val shadeOut = android.animation.ObjectAnimator.ofFloat(shade, "alpha", 0.55f, 0f).apply {
+                startDelay = 150L
+                duration = 230L
             }
             val set = android.animation.AnimatorSet()
-            set.playTogether(flip, fade)
+            set.playTogether(flip, fade, shadeIn, shadeOut)
             set.addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     (cover.parent as? android.view.ViewGroup)?.removeView(cover)
+                    (shade.parent as? android.view.ViewGroup)?.removeView(shade)
                 }
             })
             // 只等一帧：阅读页一出现就开始翻，中间不留停顿
