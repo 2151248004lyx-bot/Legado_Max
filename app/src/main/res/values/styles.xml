@@ -32,6 +32,16 @@
         <item name="android:windowDisablePreview">true</item>
     </style>
 
+    <!--
+      阅读页专用：关掉启动预览窗口。
+      从书架开书时，书架最后一帧是铺满整屏的封面；预览窗口会按系统/应用主题色铺一屏
+      与封面无关的底色，切过去时就闪一下。关掉后窗口直接保留书架的封面帧，
+      直到阅读页自己画出同一张封面，中间没有任何替换。
+    -->
+    <style name="AppTheme.Reader" parent="AppTheme.Light">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
     <!-- Welcome主题 -->
     <style name="AppTheme.Welcome" parent="Base.AppTheme">
         <item name="android:windowNoTitle">true</item>

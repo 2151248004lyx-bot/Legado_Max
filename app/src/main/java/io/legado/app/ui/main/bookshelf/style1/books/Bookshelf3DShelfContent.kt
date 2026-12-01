@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -195,10 +196,25 @@ internal fun Bookshelf3DShelfContent(
         // 开书时直接交给阅读页当第一帧，省掉阅读页的二次加载和空窗
         val coverBitmaps = remember { mutableStateMapOf<String, android.graphics.Bitmap>() }
         // 场景在窗口里的位置 + 抽出来的那本书的实际矩形：转场从它继续长，不跳位
+        var pendingReset by remember { mutableStateOf(false) }
         var sceneOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         var openingRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         val pull = remember { Animatable(0f) }
 
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner, pendingReset) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && pendingReset) {
+                    pendingReset = false
+                    openingItem = null
+                    openingSlot = null
+                    openingRect = null
+                    scope.launch { pull.snapTo(0f) }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
@@ -240,7 +256,7 @@ internal fun Bookshelf3DShelfContent(
                             }
                         }
                     },
-                    pullSlot = openingSlot,
+                    pullSlot = { openingSlot },
                     pullProgress = { pull.value },
                     onCoverReady = { key, bitmap -> coverBitmaps[key] = bitmap },
                     onPreview = onBookLongClick,
@@ -298,10 +314,10 @@ internal fun Bookshelf3DShelfContent(
                 // 封面已铺满整屏：把这同一张图交给阅读页当第一帧，
                 // 阅读页在真实正文上把它翻开——中间不再有假纸页、也不再闪
                 OpenCoverHandoff.bitmap = target?.let { coverBitmaps[it.key] }
-                openingItem = null
-                openingSlot = null
-                openingRect = null
-                scope.launch { pull.snapTo(0f) }
+                // 关键：这里**不能**把封面清掉。阅读页冷启动期间书架窗口是冻结的，
+                // 一旦先撤掉封面，就会先露出正常书架、再跳出阅读页的封面——那一下就是"卡一下"。
+                // 转场状态留到回到书架（ON_RESUME）再清。
+                pendingReset = true
                 target?.let(onBookClick)
             },
             modifier = Modifier.fillMaxSize(),
@@ -319,7 +335,7 @@ private fun DimensionalShelfScene(
     selectedSlot: Int,
     onOpen: (Int, BookshelfBookItem) -> Unit,
     onPreview: (BookshelfBookItem) -> Unit,
-    pullSlot: Int? = null,
+    pullSlot: () -> Int? = { null },
     pullProgress: () -> Float = { 0f },
     onCoverReady: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -401,7 +417,9 @@ private fun DimensionalShelfScene(
                             slot = slot,
                             selectedSlot = selectedSlot,
                             withCover = abs(slot - selectedSlot) <= 2,
-                            pull = if (slot == pullSlot) pullProgress else null,
+                            // 这里只构造 lambda：slot 是否在抽、抽到多少，都在绘制阶段读，
+                            // 点击瞬间不会让整排书重组/重新测量（那是"点一下卡一下"的来源之一）
+                            pull = { if (pullSlot() == slot) pullProgress() else 0f },
                             onOpen = { onOpen(slot, book) },
                             onPreview = { onPreview(book) },
                             onCoverReady = { bitmap -> onCoverReady(book.key, bitmap) },

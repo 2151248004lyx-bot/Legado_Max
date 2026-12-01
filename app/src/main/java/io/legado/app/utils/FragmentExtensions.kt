@@ -149,7 +149,13 @@ fun Fragment.startActivityForBook(
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
-    startActivity(intent)
+    if (intent.hasExtra("openFromShelf")) {
+        // 从书架开书：全程由封面接力，不要系统窗口动画插手（否则会叠一层推拉/淡入）
+        val options = android.app.ActivityOptions.makeCustomAnimation(requireActivity(), 0, 0)
+        startActivity(intent, options.toBundle())
+    } else {
+        startActivity(intent)
+    }
 }
 
 /**

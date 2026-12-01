@@ -281,10 +281,8 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         startActivityForBook(bookItem.display.toMinimalBook()) {
             putExtra("openFromShelf", true)
         }
-        // 不加窗口进出动画：书架最后一帧是满屏封面，阅读页第一帧就是同一张封面，
-        // 直接接上；任何淡入/缩放都会把这两帧错开，反而看出"闪了一下"
-        @Suppress("DEPRECATION")
-        requireActivity().overridePendingTransition(R.anim.anim_none, R.anim.anim_none)
+        // 窗口动画在 startActivityForBook 里用 ActivityOptions 关掉了：
+        // 书架最后一帧是满屏封面，阅读页第一帧就是同一张封面，直接接上
     }
 
     private fun onBookLongClick(bookItem: BookshelfBookItem) {

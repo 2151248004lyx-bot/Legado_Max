@@ -2280,7 +2280,7 @@ class ReadBookActivity :
             cover.cameraDistance =
                 12f * resources.displayMetrics.density * resources.displayMetrics.scaledDensity
             val flip = android.animation.ObjectAnimator.ofFloat(cover, "rotationY", 0f, -89f).apply {
-                duration = 360L
+                duration = 340L
                 interpolator = android.view.animation.DecelerateInterpolator(1.6f)
             }
             val fade = android.animation.ObjectAnimator.ofFloat(cover, "alpha", 1f, 0f).apply {
@@ -2294,8 +2294,18 @@ class ReadBookActivity :
                     (cover.parent as? android.view.ViewGroup)?.removeView(cover)
                 }
             })
-            // 等一帧，让下面的正文先画出来，翻页时露出的就是真内容
-            cover.postDelayed({ set.start() }, 90L)
+            // 只等一帧：阅读页一出现就开始翻，中间不留停顿
+            cover.post {
+                cover.viewTreeObserver.addOnPreDrawListener(
+                    object : android.view.ViewTreeObserver.OnPreDrawListener {
+                        override fun onPreDraw(): Boolean {
+                            cover.viewTreeObserver.removeOnPreDrawListener(this)
+                            set.start()
+                            return true
+                        }
+                    },
+                )
+            }
         }
     }
 

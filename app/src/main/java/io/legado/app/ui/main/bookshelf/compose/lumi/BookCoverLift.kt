@@ -51,7 +51,7 @@ internal fun BookCoverLift(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(bookItem.key) {
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
         onFinished()
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
