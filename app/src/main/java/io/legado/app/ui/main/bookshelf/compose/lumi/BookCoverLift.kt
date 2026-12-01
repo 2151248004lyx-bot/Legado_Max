@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
 
 /**
@@ -37,7 +36,7 @@ internal fun BookCoverLift(
 ) {
     val p2 = if (progress <= pullEnd) 0f else
         ((progress - pullEnd) / (1f - pullEnd)).coerceIn(0f, 1f)
-    if (bookItem == null || coverBitmap == null || p2 <= 0f) {
+    if (bookItem == null || coverBitmap == null) {
         Box(modifier = modifier)
         return
     }
@@ -54,23 +53,19 @@ internal fun BookCoverLift(
         val h = startH + (screenH - startH) * p2
         val cx = startCx + (screenW / 2f - startCx) * p2
         val cy = startCy + (screenH / 2f - startCy) * p2
-        // 起手那 18% 把书的 -14° 转体收回正向，交接不生硬
-        val tilt = -14f * (1f - (p2 / 0.18f).coerceIn(0f, 1f))
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (0.40f * (p2 / 0.25f)).coerceAtMost(0.40f) }
+                .graphicsLayer { alpha = (0.42f * (progress / 0.30f)).coerceAtMost(0.42f) }
                 .background(Color.Black),
         )
-        Box(
+        if (p2 > 0f) Box(
             modifier = Modifier
                 .graphicsLayer {
                     translationX = cx - w / 2f
                     translationY = cy - h / 2f
-                    rotationY = tilt
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                    cameraDistance = 10.dp.toPx()
                 }
                 .size(with(density) { w.toDp() }, with(density) { h.toDp() })
                 .clipToBounds(),

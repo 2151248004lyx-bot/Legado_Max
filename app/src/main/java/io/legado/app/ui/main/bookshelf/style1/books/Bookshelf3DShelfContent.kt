@@ -244,11 +244,11 @@ internal fun Bookshelf3DShelfContent(
                                 // 抽出的书最终落在哪：按抽书变换的 pivot(0.5,0.9)、1.26 倍、上移量反推
                                 val placedTop = dims.seatY() - dims.lift * dims.liftFraction(0f)
                                 val left = sceneOrigin.x + dims.bookLeft(0f)
-                                val w = dims.volumeWidth * 1.26f
-                                val h = dims.volumeHeight * 1.26f
+                                val w = dims.volumeWidth * 1.30f
+                                val h = dims.volumeHeight * 1.30f
                                 val pivotX = left + dims.volumeWidth / 2f
                                 val pivotY = sceneOrigin.y + placedTop + dims.volumeHeight * 0.9f
-                                val top = pivotY - h * 0.9f - dims.lift * 0.60f
+                                val top = pivotY - h * 0.9f - dims.lift * 0.85f
                                 openingRect = androidx.compose.ui.geometry.Rect(
                                     pivotX - w / 2f, top, pivotX + w / 2f, top + h,
                                 )
@@ -535,12 +535,14 @@ private fun ShelfVolume(
                 alpha = if (hidden) 0f else 1f
                 val p = pull
                 if (p > 0f) {
-                    // 抽书：整本抬起、朝观众放大并转体，底部为轴，像真从架上抽出来
-                    val s = 1f + 0.26f * p
+                    // 抽书：整本抬起、朝观众放大并转体，底部为轴，像真从架上抽出来。
+                    // 转体用 sin 曲线：中间转得最狠、抽到位时回正——回正是为了和后面的
+                    // 平面封面严丝合缝对齐，不然交接那一下是"斜书变正图"，一眼就看得出跳。
+                    val s = 1f + 0.30f * p
                     scaleX = s
                     scaleY = s
-                    translationY = -dims.lift * 0.60f * p
-                    rotationY = -14f * p
+                    translationY = -dims.lift * 0.85f * p
+                    rotationY = -18f * kotlin.math.sin(p * Math.PI.toFloat())
                 }
             }
             .clip(outlineShape)
