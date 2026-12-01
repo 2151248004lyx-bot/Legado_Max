@@ -199,7 +199,8 @@ android {
             enable enableAbiSplits
             reset()
             include 'armeabi-v7a', 'arm64-v8a'
-            universalApk true
+            // 通用包要把所有 ABI 打进一个包，打包时间近乎翻倍，实际只用分架构包
+            universalApk false
         }
     }
     android.applicationVariants.configureEach { variant ->
