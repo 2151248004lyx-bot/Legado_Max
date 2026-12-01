@@ -59,6 +59,24 @@ object ReadBookConfig {
     var isComic: Boolean = false
     var bg: Drawable? = null
     var bgMeanColor: Int = 0
+
+    /**
+     * 阅读页当前的底色（供开书转场与阅读窗口首帧共用）。
+     * 纯色背景直接解析用户配的色值；图片背景退回它的均色，
+     * 两处取同一个结果，切换时才不会看到色块闪一下。
+     */
+    fun currentPageColor(): Int {
+        return try {
+            val config = durConfig
+            if (config.curBgType() == 0) {
+                config.curBgStr().toColorInt()
+            } else {
+                bgMeanColor.takeIf { it != 0 } ?: 0xFFEEEEEE.toInt()
+            }
+        } catch (e: Exception) {
+            0xFFEEEEEE.toInt()
+        }
+    }
     val textColor: Int get() = durConfig.curTextColor()
     val textAccentColor: Int get() = durConfig.curTextAccentColor()
 

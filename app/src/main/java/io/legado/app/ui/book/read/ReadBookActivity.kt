@@ -301,10 +301,19 @@ class ReadBookActivity :
         binding.readView.magnifierOverlay = binding.selectionMagnifier
         // 首帧窗口底色直接铺阅读页的均色：从书架切过来时不会先闪一下白底/黑底，
         // 等 ReadView 画出正文，看起来就是同一张纸上的字浮现出来
-        val firstFrameBg = ReadBookConfig.bgMeanColor
+        val firstFrameBg = ReadBookConfig.currentPageColor()
         window.setBackgroundDrawable(
             if (firstFrameBg != 0) ColorDrawable(firstFrameBg) else null
         )
+        if (intent.getBooleanExtra("openFromShelf", false)) {
+            binding.readView.alpha = 0f
+            binding.readView.postDelayed({
+                binding.readView.animate()
+                    .alpha(1f)
+                    .setDuration(240L)
+                    .start()
+            }, 60L)
+        }
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {

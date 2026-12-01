@@ -262,8 +262,13 @@ internal fun Bookshelf3DShelfContent(
                 caption()
             }
         }
+        // 转场的封面从"书架上那本书"的实际尺寸长起来，而不是凭空在半屏出现
+        val openStartScale = remember(dims, pageWidthPx) {
+            (dims.coverWidth * 1.24f / pageWidthPx).coerceIn(0.25f, 0.75f)
+        }
         BookOpenTransition(
             bookItem = openingItem,
+            startScale = openStartScale,
             onFinished = {
                 val target = openingItem
                 openingItem = null

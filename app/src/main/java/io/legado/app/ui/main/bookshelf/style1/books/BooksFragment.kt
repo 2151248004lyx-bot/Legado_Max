@@ -278,7 +278,9 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
     }
 
     private fun onBookClick(bookItem: BookshelfBookItem) {
-        startActivityForBook(bookItem.display.toMinimalBook())
+        startActivityForBook(bookItem.display.toMinimalBook()) {
+            putExtra("openFromShelf", true)
+        }
         // 阅读页用淡入+微放大接住书架：两页底色一致，看起来是"书翻开了、字浮出来"，
         // 而不是先白屏闪一下再跳进阅读界面
         @Suppress("DEPRECATION")
