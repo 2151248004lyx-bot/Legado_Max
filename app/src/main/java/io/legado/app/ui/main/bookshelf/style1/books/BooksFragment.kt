@@ -281,10 +281,10 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         startActivityForBook(bookItem.display.toMinimalBook()) {
             putExtra("openFromShelf", true)
         }
-        // 阅读页用淡入+微放大接住书架：两页底色一致，看起来是"书翻开了、字浮出来"，
-        // 而不是先白屏闪一下再跳进阅读界面
+        // 不加窗口进出动画：书架最后一帧是满屏封面，阅读页第一帧就是同一张封面，
+        // 直接接上；任何淡入/缩放都会把这两帧错开，反而看出"闪了一下"
         @Suppress("DEPRECATION")
-        requireActivity().overridePendingTransition(R.anim.read_open_in, R.anim.anim_none)
+        requireActivity().overridePendingTransition(R.anim.anim_none, R.anim.anim_none)
     }
 
     private fun onBookLongClick(bookItem: BookshelfBookItem) {

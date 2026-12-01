@@ -43,6 +43,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,7 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
-import io.legado.app.ui.main.bookshelf.compose.lumi.BookOpenTransition
+import io.legado.app.ui.main.bookshelf.compose.lumi.BookCoverLift
+import io.legado.app.ui.main.bookshelf.compose.lumi.OpenCoverHandoff
 import io.legado.app.ui.widget.components.AppBookCover
 import io.legado.app.ui.widget.components.loadCoverDrawable
 import java.text.BreakIterator
@@ -187,6 +191,12 @@ internal fun Bookshelf3DShelfContent(
         // 翻封面这一层只铺阅读页底色，不再画假的纸页停留，最后直接切进阅读界面。
         var openingSlot by remember { mutableStateOf<Int?>(null) }
         var openingItem by remember { mutableStateOf<BookshelfBookItem?>(null) }
+        // 书架本来就在画封面，这里顺手把解码好的封面位图存下来，
+        // 开书时直接交给阅读页当第一帧，省掉阅读页的二次加载和空窗
+        val coverBitmaps = remember { mutableStateMapOf<String, android.graphics.Bitmap>() }
+        // 场景在窗口里的位置 + 抽出来的那本书的实际矩形：转场从它继续长，不跳位
+        var sceneOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        var openingRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         val pull = remember { Animatable(0f) }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -216,16 +226,28 @@ internal fun Bookshelf3DShelfContent(
                                     1f,
                                     tween(durationMillis = 300, easing = FastOutSlowInEasing),
                                 )
+                                // 抽出的书最终落在哪：按抽书动画的 pivot(0.5,0.9)、1.24 倍、上移量反推
+                                val left = sceneOrigin.x + dims.bookLeft(0f)
+                                val w = dims.volumeWidth * 1.24f
+                                val h = dims.volumeHeight * 1.24f
+                                val pivotX = left + dims.volumeWidth / 2f
+                                val pivotY = sceneOrigin.y + dims.seatY() + dims.volumeHeight * 0.9f
+                                val top = pivotY - h * 0.9f - dims.lift * 0.55f
+                                openingRect = androidx.compose.ui.geometry.Rect(
+                                    pivotX - w / 2f, top, pivotX + w / 2f, top + h,
+                                )
                                 openingItem = book
                             }
                         }
                     },
                     pullSlot = openingSlot,
                     pullProgress = { pull.value },
+                    onCoverReady = { key, bitmap -> coverBitmaps[key] = bitmap },
                     onPreview = onBookLongClick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(with(density) { dims.sceneHeight.toDp() })
+                        .onGloballyPositioned { sceneOrigin = it.positionInRoot() }
                         .scrollable(
                             state = scrollState,
                             orientation = Orientation.Horizontal,
@@ -266,13 +288,19 @@ internal fun Bookshelf3DShelfContent(
         val openStartScale = remember(dims, pageWidthPx) {
             (dims.coverWidth * 1.24f / pageWidthPx).coerceIn(0.25f, 0.75f)
         }
-        BookOpenTransition(
+        BookCoverLift(
             bookItem = openingItem,
+            coverBitmap = openingItem?.let { coverBitmaps[it.key] },
             startScale = openStartScale,
+            startRect = openingRect,
             onFinished = {
                 val target = openingItem
+                // 封面已铺满整屏：把这同一张图交给阅读页当第一帧，
+                // 阅读页在真实正文上把它翻开——中间不再有假纸页、也不再闪
+                OpenCoverHandoff.bitmap = target?.let { coverBitmaps[it.key] }
                 openingItem = null
                 openingSlot = null
+                openingRect = null
                 scope.launch { pull.snapTo(0f) }
                 target?.let(onBookClick)
             },
@@ -293,6 +321,7 @@ private fun DimensionalShelfScene(
     onPreview: (BookshelfBookItem) -> Unit,
     pullSlot: Int? = null,
     pullProgress: () -> Float = { 0f },
+    onCoverReady: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -375,6 +404,7 @@ private fun DimensionalShelfScene(
                             pull = if (slot == pullSlot) pullProgress else null,
                             onOpen = { onOpen(slot, book) },
                             onPreview = { onPreview(book) },
+                            onCoverReady = { bitmap -> onCoverReady(book.key, bitmap) },
                         )
                     }
                 }
@@ -412,6 +442,7 @@ private fun ShelfVolume(
     pull: (() -> Float)? = null,
     onOpen: () -> Unit,
     onPreview: () -> Unit,
+    onCoverReady: (android.graphics.Bitmap) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = AppConfig.isNightTheme
@@ -628,6 +659,10 @@ private fun ShelfVolume(
                         contentDescription = display.name,
                         sourceOrigin = display.origin,
                         cornerRadius = 1.dp,
+                        onDrawableReady = { drawable ->
+                            (drawable as? android.graphics.drawable.BitmapDrawable)
+                                ?.bitmap?.let(onCoverReady)
+                        },
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize().background(faceColor))

@@ -17,6 +17,7 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
+import androidx.core.view.doOnLayout
 import androidx.core.view.get
 import androidx.core.view.size
 import androidx.lifecycle.lifecycleScope
@@ -76,6 +77,7 @@ import io.legado.app.ui.book.bookmark.BookmarkDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.changesource.ChangeChapterSourceDialog
 import io.legado.app.ui.book.info.BookInfoActivity
+import io.legado.app.ui.main.bookshelf.compose.lumi.OpenCoverHandoff
 import io.legado.app.ui.book.read.config.AutoReadDialog
 import io.legado.app.ui.book.read.config.BgTextConfigDialog.Companion.BG_COLOR
 import io.legado.app.ui.book.read.config.BgTextConfigDialog.Companion.TEXT_ACCENT_COLOR
@@ -306,13 +308,23 @@ class ReadBookActivity :
             if (firstFrameBg != 0) ColorDrawable(firstFrameBg) else null
         )
         if (intent.getBooleanExtra("openFromShelf", false)) {
-            binding.readView.alpha = 0f
-            binding.readView.postDelayed({
-                binding.readView.animate()
-                    .alpha(1f)
-                    .setDuration(240L)
-                    .start()
-            }, 60L)
+            val handoffCover = OpenCoverHandoff.take()
+            if (handoffCover != null) {
+                // 书架已经把封面放大到整屏，这里第一帧就画同一张封面，
+                // 再把它按书页的方式翻开——底下是已经排版好的真实正文，
+                // 翻完直接就是阅读页，中间没有假纸页、没有停顿、没有闪。
+                binding.readView.alpha = 1f
+                showCoverFlip(handoffCover)
+            } else {
+                // 没拿到封面（HTML 封面/默认封面）：退回淡入，仍然不闪白
+                binding.readView.alpha = 0f
+                binding.readView.postDelayed({
+                    binding.readView.animate()
+                        .alpha(1f)
+                        .setDuration(240L)
+                        .start()
+                }, 60L)
+            }
         }
         upScreenTimeOut()
         ReadBook.register(this)
@@ -2245,6 +2257,46 @@ class ReadBookActivity :
 
     private fun callBackBookEnd() {
         SourceCallBack.callBackBook(SourceCallBack.END_READ, ReadBook.bookSource, ReadBook.book, ReadBook.curTextChapter?.chapter)
+    }
+
+    /** 阅读页内的开书：把书架交接过来的满屏封面像书页一样翻开，露出下面已成形的正文 */
+    private fun showCoverFlip(coverBitmap: android.graphics.Bitmap) {
+        val root = binding.root as? android.view.ViewGroup ?: return
+        val cover = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(coverBitmap)
+            isClickable = true
+        }
+        root.addView(
+            cover,
+            android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        cover.doOnLayout {
+            cover.pivotX = 0f
+            cover.pivotY = cover.height / 2f
+            cover.cameraDistance =
+                12f * resources.displayMetrics.density * resources.displayMetrics.scaledDensity
+            val flip = android.animation.ObjectAnimator.ofFloat(cover, "rotationY", 0f, -89f).apply {
+                duration = 360L
+                interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            }
+            val fade = android.animation.ObjectAnimator.ofFloat(cover, "alpha", 1f, 0f).apply {
+                startDelay = 120L
+                duration = 220L
+            }
+            val set = android.animation.AnimatorSet()
+            set.playTogether(flip, fade)
+            set.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    (cover.parent as? android.view.ViewGroup)?.removeView(cover)
+                }
+            })
+            // 等一帧，让下面的正文先画出来，翻页时露出的就是真内容
+            cover.postDelayed({ set.start() }, 90L)
+        }
     }
 
     override fun onDestroy() {
