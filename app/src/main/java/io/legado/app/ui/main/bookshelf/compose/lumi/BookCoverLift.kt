@@ -10,25 +10,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
 
 /**
- * 抽书后的最后一程：封面从"书架上那本已经抽出来的书"的**实际位置和尺寸**继续长，
- * 长到铺满整屏后交给阅读页——阅读页第一帧就是这张满屏封面，由它在真实正文上把封面翻开。
+ * 抽书后的最后一程：封面**容器**从"书架上那本已经抽出来的书"的实际矩形长到整屏，
+ * 图始终在容器里按 Crop 填满——所以看到的是整本封面被逐步放大、裁切，而不是
+ * 先跳出一块"封面中心放大图"再变大（那是以前看起来卡一下的原因）。
  *
- * 这里不画翻开、不画假纸页：一旦在这里翻，阅读页还没启动，必然要停在一张假页上。
- * [startRect] 是那本书在书架上的窗口坐标，没有它就只能从屏幕中心长起（会跳一下）。
+ * 长满后交给阅读页：阅读页第一帧就是这张满屏封面，由它在真实正文上把封面翻开。
  */
 @Composable
 internal fun BookCoverLift(
@@ -60,37 +61,49 @@ internal fun BookCoverLift(
         drift.animateTo(1f, tween(durationMillis = 700, easing = LinearEasing))
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
         val start = startRect
-        val s0 = if (start != null) (start.width / screenW).coerceIn(0.1f, 1f) else startScale
-        val dx0 = if (start != null) start.center.x - screenW / 2f else 0f
-        val dy0 = if (start != null) start.center.y - screenH / 2f else 0f
-        // 书架在背后压暗，注意力收到封面上
+        val startW = start?.width ?: (screenW * startScale)
+        val startH = start?.height ?: (screenW * startScale * 1.4f)
+        val startCx = start?.center?.x ?: (screenW / 2f)
+        val startCy = start?.center?.y ?: (screenH / 2f)
+
+        val p = progress.value
+        val push = 1f + 0.035f * drift.value
+        val w = (startW + (screenW - startW) * p) * push
+        val h = (startH + (screenH - startH) * p) * push
+        val cx = startCx + (screenW / 2f - startCx) * p
+        val cy = startCy + (screenH / 2f - startCy) * p
+
+        // 书架在背后很快压暗，注意力收到封面上
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = 0.34f * progress.value }
+                .graphicsLayer { alpha = (0.40f * (p / 0.25f)).coerceAtMost(0.40f) }
                 .background(Color.Black),
         )
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .offsetPx(cx - w / 2f, cy - h / 2f)
+                .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                .clipToBounds(),
+        ) {
             Image(
                 bitmap = coverBitmap.asImageBitmap(),
                 contentDescription = bookItem.display.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = progress.value
-                        transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        val s = (s0 + (1f - s0) * p) * (1f + 0.035f * drift.value)
-                        scaleX = s
-                        scaleY = s
-                        translationX = dx0 * (1f - p)
-                        translationY = dy0 * (1f - p)
-                        rotationY = -6f * p
-                    },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
+
+/** 按像素偏移，不经过 dp 换算的取整误差 */
+private fun Modifier.offsetPx(x: Float, y: Float): Modifier = this.then(
+    Modifier.graphicsLayer {
+        translationX = x
+        translationY = y
+    },
+)
