@@ -292,6 +292,15 @@ class ReadBookActivity :
     private var autoShelfJob: Job? = null
 
     @SuppressLint("ClickableViewAccessibility")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // 窗口底色要在 super.onCreate 之前铺：否则从书架切过来时，窗口出来的头一两帧
+        // 是没有任何内容的黑屏，翻封面翻出来的就是黑底，看起来像卡了一下
+        runCatching {
+            window.setBackgroundDrawable(ColorDrawable(ReadBookConfig.currentPageColor()))
+        }
+        super.onCreate(savedInstanceState)
+    }
+
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
         binding.cursorLeft.setColorFilter(accentColor)
@@ -2315,18 +2324,28 @@ class ReadBookActivity :
                     (shade.parent as? android.view.ViewGroup)?.removeView(shade)
                 }
             })
-            // 只等一帧：阅读页一出现就开始翻，中间不留停顿
-            cover.post {
-                cover.viewTreeObserver.addOnPreDrawListener(
-                    object : android.view.ViewTreeObserver.OnPreDrawListener {
-                        override fun onPreDraw(): Boolean {
-                            cover.viewTreeObserver.removeOnPreDrawListener(this)
-                            set.start()
-                            return true
-                        }
-                    },
-                )
+            // 等正文真的画出来再翻：翻太快会露出下面还没绘制的黑窗口
+            val flipStarted = booleanArrayOf(false)
+            fun startFlip() {
+                if (flipStarted[0]) return
+                flipStarted[0] = true
+                set.start()
             }
+            val readView = binding.readView
+            readView.viewTreeObserver.addOnDrawListener(
+                object : android.view.ViewTreeObserver.OnDrawListener {
+                    override fun onDraw() {
+                        readView.post {
+                            runCatching {
+                                readView.viewTreeObserver.removeOnDrawListener(this)
+                            }
+                            startFlip()
+                        }
+                    }
+                },
+            )
+            // 兜底：正文迟迟不画（异常情况）也不能一直停在封面上
+            cover.postDelayed({ startFlip() }, 320L)
         }
     }
 

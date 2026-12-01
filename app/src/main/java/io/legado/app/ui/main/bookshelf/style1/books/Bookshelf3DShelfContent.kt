@@ -260,7 +260,7 @@ internal fun Bookshelf3DShelfContent(
                             }
                         }
                     },
-                    pullSlot = { openingSlot },
+                    pullSlot = openingSlot,
                     pullProgress = { pull.value },
                     onCoverReady = { key, bitmap -> coverBitmaps[key] = bitmap },
                     onPreview = onBookLongClick,
@@ -339,7 +339,7 @@ private fun DimensionalShelfScene(
     selectedSlot: Int,
     onOpen: (Int, BookshelfBookItem) -> Unit,
     onPreview: (BookshelfBookItem) -> Unit,
-    pullSlot: () -> Int? = { null },
+    pullSlot: Int? = null,
     pullProgress: () -> Float = { 0f },
     onCoverReady: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -421,9 +421,7 @@ private fun DimensionalShelfScene(
                             slot = slot,
                             selectedSlot = selectedSlot,
                             withCover = abs(slot - selectedSlot) <= 2,
-                            // 这里只构造 lambda：slot 是否在抽、抽到多少，都在绘制阶段读，
-                            // 点击瞬间不会让整排书重组/重新测量（那是"点一下卡一下"的来源之一）
-                            pull = { if (pullSlot() == slot) pullProgress() else 0f },
+                            pull = if (slot == pullSlot) pullProgress else null,
                             onOpen = { onOpen(slot, book) },
                             onPreview = { onPreview(book) },
                             onCoverReady = { bitmap -> onCoverReady(book.key, bitmap) },
