@@ -150,8 +150,13 @@ fun Fragment.startActivityForBook(
     intent.putExtra("bookUrl", book.bookUrl)
     intent.apply(configIntent)
     if (intent.hasExtra("openFromShelf")) {
-        // 从书架开书：全程由封面接力，不要系统窗口动画插手（否则会叠一层推拉/淡入）
-        val options = android.app.ActivityOptions.makeCustomAnimation(requireActivity(), 0, 0)
+        // 从书架开书：一层干净的淡入+轻微放大过场，阅读页第一帧就是正文纸色，
+        // 不再做"封面长大/翻页"那套 —— 那套在切换窗口时必然有一帧对不上
+        val options = android.app.ActivityOptions.makeCustomAnimation(
+            requireActivity(),
+            R.anim.read_open_in,
+            R.anim.read_open_out,
+        )
         startActivity(intent, options.toBundle())
     } else {
         startActivity(intent)
