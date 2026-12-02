@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="180"
-    android:interpolator="@android:interpolator/accelerate_quad">
+    android:duration="320"
+    android:interpolator="@android:interpolator/decelerate_quad">
     <alpha
         android:fromAlpha="1"
-        android:toAlpha="0.92" />
+        android:toAlpha="0.5" />
+    <translate
+        android:fromXDelta="0%"
+        android:toXDelta="-12%" />
+    <scale
+        android:fromXScale="1"
+        android:toXScale="0.972"
+        android:pivotX="50%"
+        android:pivotY="50%" />
 </set>
