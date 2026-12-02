@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.main.bookshelf.compose.BookshelfBookItem
+import io.legado.app.ui.main.bookshelf.compose.lumi.ShelfSnapshotHandoff
 import io.legado.app.ui.widget.components.AppBookCover
 import io.legado.app.ui.widget.components.loadCoverDrawable
 import java.text.BreakIterator
@@ -184,6 +185,7 @@ internal fun Bookshelf3DShelfContent(
             ShelfFlingBehavior(position, bookCount, dragStep, minimumVelocity, snapAnimation)
         }
         val scope = rememberCoroutineScope()
+        val shelfView = androidx.compose.ui.platform.LocalView.current
         Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(bottom = bottomInset),
@@ -194,7 +196,11 @@ internal fun Bookshelf3DShelfContent(
                     dims = dims,
                     position = position,
                     selectedSlot = selectedSlot,
-                    onOpen = { _, book -> onBookClick(book) },
+                    onOpen = { _, book ->
+                        // 点下去先把整屏书架截一张，交给阅读页当第一帧，过场就从这张图上做
+                        captureShelfSnapshot(shelfView)
+                        onBookClick(book)
+                    },
                     onPreview = onBookLongClick,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -905,5 +911,28 @@ private class ShelfFlingBehavior(
             }
         }
         return remainingVelocity
+    }
+}
+
+/** 把书架当前画面抓成半分辨率位图；过场用，不需要全分辨率 */
+private fun captureShelfSnapshot(view: android.view.View) {
+    runCatching {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        val scale = 0.5f
+        val bmp = android.graphics.Bitmap.createBitmap(
+            (w * scale).toInt(), (h * scale).toInt(), android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        val canvas = android.graphics.Canvas(bmp)
+        canvas.scale(scale, scale)
+        view.draw(canvas)
+        ShelfSnapshotHandoff.bitmap = bmp
+        ShelfSnapshotHandoff.width = w
+        ShelfSnapshotHandoff.height = h
+        val loc = IntArray(2)
+        view.getLocationInWindow(loc)
+        ShelfSnapshotHandoff.left = loc[0]
+        ShelfSnapshotHandoff.top = loc[1]
     }
 }

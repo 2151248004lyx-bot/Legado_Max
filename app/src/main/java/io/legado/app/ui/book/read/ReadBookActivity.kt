@@ -6,6 +6,8 @@ import android.graphics.drawable.ColorDrawable
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -13,6 +15,9 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -38,6 +43,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.IntentData
+import io.legado.app.ui.main.bookshelf.compose.lumi.ShelfSnapshotHandoff
 import io.legado.app.help.TTS
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isAudio
@@ -315,6 +321,7 @@ class ReadBookActivity :
         window.setBackgroundDrawable(
             if (firstFrameBg != 0) ColorDrawable(firstFrameBg) else null
         )
+        showShelfReveal()
         upScreenTimeOut()
         ReadBook.register(this)
         onBackPressedDispatcher.addCallback(this) {
@@ -2242,6 +2249,60 @@ class ReadBookActivity :
                 }
             }
         }
+    }
+
+    /**
+     * 书架快照过场：本页第一帧画的就是书架那一屏（和书架最后一帧逐像素一致），
+     * 再对着这张图做"拉幕/擦开"，露出下面已经排好版的真实正文。
+     */
+    private fun showShelfReveal() {
+        val snapshot = ShelfSnapshotHandoff.take() ?: return
+        val root = findViewById<ViewGroup>(android.R.id.content) ?: return
+        val reveal = ShelfRevealView(this)
+        reveal.setBitmap(
+            snapshot,
+            ShelfSnapshotHandoff.left,
+            ShelfSnapshotHandoff.top,
+            ShelfSnapshotHandoff.width,
+            ShelfSnapshotHandoff.height,
+        )
+        root.addView(
+            reveal,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 480L
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { reveal.progress = it.animatedValue as Float }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    root.removeView(reveal)
+                }
+            })
+        }
+        var started = false
+        val start = {
+            if (!started) {
+                started = true
+                animator.start()
+            }
+        }
+        val vto = binding.readView.viewTreeObserver
+        if (vto.isAlive) {
+            vto.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    // 正文画出第一帧再拉幕，不然拉开是空白
+                    binding.readView.post {
+                        if (vto.isAlive) vto.removeOnDrawListener(this)
+                    }
+                    start()
+                }
+            })
+        }
+        binding.readView.postDelayed({ start() }, 320L)
     }
 
     private fun callBackBookEnd() {
