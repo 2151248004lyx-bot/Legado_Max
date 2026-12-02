@@ -65,7 +65,7 @@ class ShelfRevealView(context: Context) : View(context) {
         } else {
             val edge = progress * (src.width() + src.height()) / 2f
             canvas.save()
-            canvas.clipRect(src.left, src.top, src.left + edge * 1.4f, src.bottom.toFloat())
+            canvas.clipRect(src.left.toFloat(), src.top.toFloat(), src.left + edge * 1.4f, src.bottom.toFloat())
             canvas.drawBitmap(bmp, null, src, paint)
             canvas.restore()
         }
