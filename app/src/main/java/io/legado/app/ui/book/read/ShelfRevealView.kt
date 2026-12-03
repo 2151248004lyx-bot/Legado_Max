@@ -10,8 +10,8 @@ import android.view.View
 /**
  * 书架快照的过场层。
  *
- * 只做一件事：整张书架图轻微推近（1.0→1.05）同时淡出，露出下面已经画好的正文。
- * 不切、不擦、不分割——滑开会把书架拦腰截断，那才是"割裂感"的来源。
+ * 只做一件事：很短的一次溶解，把书架那一屏换成正文。
+ * 不切、不擦、不分割、也不缩放——动得越多，两层画面越容易被看出来。
  */
 class ShelfRevealView(context: Context) : View(context) {
 
@@ -30,12 +30,10 @@ class ShelfRevealView(context: Context) : View(context) {
         val src = imageRect
         if (src.width() <= 0 || src.height() <= 0) return
         val p = progress
+        // 不缩放、不位移：任何缩放都会让"书架在动、字没动"两层错开，看着就散。
+        // 只做一次很快的溶解，短到眼睛当成一次硬切。
         paint.alpha = ((1f - p) * 255).toInt().coerceIn(0, 255)
-        val scale = 1f + 0.05f * p
-        canvas.save()
-        canvas.scale(scale, scale, width / 2f, height * 0.42f)
         canvas.drawBitmap(bmp, null, src, paint)
-        canvas.restore()
     }
 
     fun setBitmap(bmp: Bitmap, left: Int, top: Int, w: Int, h: Int) {

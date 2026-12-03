@@ -2273,8 +2273,8 @@ class ReadBookActivity :
             ),
         )
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 240L
-            interpolator = DecelerateInterpolator(1.6f)
+            duration = 150L
+            interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { reveal.progress = it.animatedValue as Float }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
