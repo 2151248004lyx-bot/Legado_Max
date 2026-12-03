@@ -16,7 +16,6 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -2253,7 +2252,7 @@ class ReadBookActivity :
 
     /**
      * 书架快照过场：本页第一帧画的就是书架那一屏（和书架最后一帧逐像素一致），
-     * 再对着这张图做"拉幕/擦开"，露出下面已经排好版的真实正文。
+     * 然后整图轻微推近、淡出，露出下面已经排好版的真实正文——不切不擦，进场就一下。
      */
     private fun showShelfReveal() {
         val snapshot = ShelfSnapshotHandoff.take() ?: return
@@ -2274,7 +2273,7 @@ class ReadBookActivity :
             ),
         )
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 480L
+            duration = 240L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { reveal.progress = it.animatedValue as Float }
             addListener(object : AnimatorListenerAdapter() {
@@ -2283,26 +2282,8 @@ class ReadBookActivity :
                 }
             })
         }
-        var started = false
-        val start = {
-            if (!started) {
-                started = true
-                animator.start()
-            }
-        }
-        val vto = binding.readView.viewTreeObserver
-        if (vto.isAlive) {
-            vto.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
-                override fun onDraw() {
-                    // 正文画出第一帧再拉幕，不然拉开是空白
-                    binding.readView.post {
-                        if (vto.isAlive) vto.removeOnDrawListener(this)
-                    }
-                    start()
-                }
-            })
-        }
-        binding.readView.postDelayed({ start() }, 320L)
+        // 不再等正文首帧：那一等就是 300ms 起步，进得慢主要慢在这
+        reveal.post { animator.start() }
     }
 
     private fun callBackBookEnd() {
