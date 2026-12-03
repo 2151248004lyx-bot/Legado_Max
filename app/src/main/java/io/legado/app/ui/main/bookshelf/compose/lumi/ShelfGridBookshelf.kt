@@ -85,7 +85,6 @@ internal fun ShelfGridBookshelf(
 
     val columns = if (displayConfig.bookLayout >= 2) displayConfig.bookLayout else DEFAULT_COLUMNS
     val rows = remember(shelfItems, columns) { shelfItems.chunked(columns) }
-    var opening by remember { mutableStateOf<BookshelfBookItem?>(null) }
     // 复用书架上已加载好的封面 Drawable，点开转场不再二次请求封面图
     val coverCache = remember { mutableStateMapOf<String, Drawable?>() }
 
@@ -130,7 +129,7 @@ internal fun ShelfGridBookshelf(
                                             modifier = Modifier.fillMaxWidth(),
                                             bookItem = item,
                                             displayConfig = displayConfig,
-                                            onClick = { opening = it },
+                                            onClick = { onBookClick(it) },
                                             onLongClick = onBookLongClick,
                                             onCoverReady = { coverCache[item.key] = it },
                                         )
@@ -167,14 +166,5 @@ internal fun ShelfGridBookshelf(
             }
         }
 
-        BookOpenTransition(
-            bookItem = opening,
-            coverDrawable = opening?.let { coverCache[it.key] },
-            onFinished = {
-                opening?.let { onBookClick(it) }
-                opening = null
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
     }
 }

@@ -39,6 +39,7 @@ import io.legado.app.utils.cnCompare
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.startActivity
+import io.legado.app.ui.main.bookshelf.compose.lumi.captureShelfSnapshot
 import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers
@@ -278,6 +279,9 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
     }
 
     private fun onBookClick(bookItem: BookshelfBookItem) {
+        // 所有书架样式（3D / 网格 / 书脊 / 列表…）都走这里：
+        // 点下去先把整屏书架截一张，阅读页首帧画的就是它，过场在那张图上做
+        captureShelfSnapshot(requireView())
         startActivityForBook(bookItem.display.toMinimalBook()) {
             putExtra("openFromShelf", true)
         }

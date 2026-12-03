@@ -48,6 +48,7 @@ import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
+import io.legado.app.ui.main.bookshelf.compose.lumi.captureShelfSnapshot
 import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers
@@ -304,7 +305,12 @@ class BookshelfFragment2() :
 
     private fun onEntryClick(entry: BookshelfEntry) {
         when (entry) {
-            is BookshelfBookEntry -> startActivityForBook(entry.book.display.toMinimalBook())
+            is BookshelfBookEntry -> {
+                captureShelfSnapshot(requireView())
+                startActivityForBook(entry.book.display.toMinimalBook()) {
+                    putExtra("openFromShelf", true)
+                }
+            }
 
             is BookshelfFolderEntry -> {
                 groupId = entry.folder.groupId
