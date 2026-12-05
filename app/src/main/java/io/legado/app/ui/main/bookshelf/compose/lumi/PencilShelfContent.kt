@@ -63,7 +63,7 @@ import kotlin.math.roundToInt
  */
 
 private val PencilGap = 4.dp
-private val PencilThick = 4.dp
+private val PencilThick = 3.dp
 private val DarkInk = Color(0xFF2B2118)
 private val LightInk = Color(0xFFF7F2E8)
 private val PaperTop = Color(0xFFF3EADB)
@@ -93,11 +93,11 @@ internal fun PencilShelfContent(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val rowPitch = 172.dp
-        val cols = (maxWidth / 54.dp).toInt().coerceIn(4, 8)
+        val rowPitch = 164.dp
+        val cols = (maxWidth / 48.dp).toInt().coerceIn(5, 9)
         val colWidth = maxWidth / cols
         val spineWidth = colWidth - 4.dp
-        val bookHeight = rowPitch - 24.dp
+        val bookHeight = rowPitch - 26.dp
         val rows = ((maxHeight - marginPx.dp) / rowPitch).toInt().coerceIn(2, 5)
         val perPage = rows * cols
         val pages = ceil(shelfItems.size.toFloat() / perPage).toInt().coerceAtLeast(1)
@@ -147,7 +147,7 @@ internal fun PencilShelfContent(
                     top = marginPx.dp,
                     bottom = (marginPx + bottomPaddingPx).dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(rows) { row ->
                     Box(
@@ -174,6 +174,7 @@ internal fun PencilShelfContent(
                                     bookHeight = bookHeight,
                                     spineWidth = spineWidth,
                                     plankColor = PencilColor.entries[(page + row) % PencilColor.entries.size],
+                                    featured = if (page == 0 && row == 0) featured else null,
                                     onBookClick = onBookClick,
                                     onBookLongClick = onBookLongClick,
                                 )
@@ -183,19 +184,6 @@ internal fun PencilShelfContent(
                 }
             }
 
-            // 右侧那本"封面朝前"的在读书，立在第一层层板上，压住最右几本
-            featured?.let { book ->
-                FeaturedBook(
-                    book = book,
-                    bookHeight = bookHeight,
-                    spineWidth = spineWidth,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = marginPx.dp + 4.dp, end = 2.dp),
-                    onClick = { onBookClick(book) },
-                    onLongClick = { onBookLongClick(book) },
-                )
-            }
         }
     }
 }
@@ -212,6 +200,7 @@ private fun PencilPage(
     bookHeight: Dp,
     spineWidth: Dp,
     plankColor: PencilColor,
+    featured: BookshelfBookItem?,
     onBookClick: (BookshelfBookItem) -> Unit,
     onBookLongClick: (BookshelfBookItem) -> Unit,
 ) {
@@ -220,16 +209,16 @@ private fun PencilPage(
         Canvas(
             modifier = Modifier
                 .width(pageWidth)
-                .height(20.dp)
+                .height(15.dp)
                 .align(Alignment.BottomCenter)
-                .offset(y = (-6).dp)
+                .offset(y = (-12).dp)
         ) {
             drawPencil(plankColor)
         }
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 24.dp),
+                .padding(bottom = 22.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.Start,
         ) {
@@ -247,6 +236,18 @@ private fun PencilPage(
                     Box(modifier = Modifier.width(spineWidth + PencilGap))
                 }
             }
+        }
+        featured?.let { book ->
+            FeaturedBook(
+                book = book,
+                bookHeight = bookHeight,
+                spineWidth = spineWidth,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 18.dp, end = (-8).dp),
+                onClick = { onBookClick(book) },
+                onLongClick = { onBookLongClick(book) },
+            )
         }
     }
 }
@@ -269,7 +270,7 @@ private fun PencilBook(
     val ink = if (luminance > 0.62f) DarkInk else LightInk
     val height = bookHeight * (0.84f + traits.heightFraction * 0.16f)
     val units = remember(title) { SpineText.verticalUnits(title) }
-    val maxUnits = (height.value / 15f).toInt().coerceIn(3, 10)
+    val maxUnits = (height.value / 12.5f).toInt().coerceIn(4, 12)
 
     val thick = PencilThick
     Box(
@@ -282,7 +283,7 @@ private fun PencilBook(
             val w = spineWidth.toPx()
             val h = height.toPx()
             val t = thick.toPx()
-            val top = t * 0.6f
+            val top = t * 0.66f
             // 侧面（纸页）
             val side = Path().apply {
                 moveTo(w, top)
@@ -305,9 +306,9 @@ private fun PencilBook(
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     listOf(
-                        Color(0xFF000000).copy(alpha = 0.18f).compositeOver(bg),
+                        Color(0xFF000000).copy(alpha = 0.14f).compositeOver(bg),
                         bg,
-                        Color(0xFFFFFFFF).copy(alpha = 0.22f).compositeOver(bg),
+                        Color(0xFFFFFFFF).copy(alpha = 0.12f).compositeOver(bg),
                     ),
                     startX = 0f,
                     endX = w,
@@ -319,16 +320,16 @@ private fun PencilBook(
             // 顶部红丝带
             drawRect(
                 color = RibbonColor,
-                topLeft = Offset(w - w * 0.16f, top + 1f),
-                size = Size(w * 0.16f, h * 0.055f),
+                topLeft = Offset(w - w * 0.11f, top + 0.5f),
+                size = Size(w * 0.1f, h * 0.04f),
             )
         }
         Column(
             modifier = Modifier
                 .width(spineWidth)
                 .height(height)
-                .offset(y = thick * 0.6f)
-                .padding(top = 6.dp, bottom = 5.dp, start = 2.dp, end = 2.dp),
+                .offset(y = thick * 0.66f)
+                .padding(top = 5.dp, bottom = 4.dp, start = 1.dp, end = 1.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -340,8 +341,8 @@ private fun PencilBook(
                     Text(
                         text = unit,
                         color = ink,
-                        fontSize = 10.sp,
-                        lineHeight = 11.sp,
+                        fontSize = 9.sp,
+                        lineHeight = 9.6.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -350,8 +351,8 @@ private fun PencilBook(
             }
             AppBookCover(
                 modifier = Modifier
-                    .width(spineWidth * 0.72f)
-                    .height(height * 0.24f)
+                    .width(spineWidth * 0.62f)
+                    .height(height * 0.17f)
                     .padding(bottom = 1.dp),
                 name = display.name,
                 author = display.author,
@@ -374,8 +375,8 @@ private fun FeaturedBook(
     onLongClick: () -> Unit,
 ) {
     val display = book.display
-    val coverW = spineWidth * 2.05f
-    val coverH = bookHeight * 0.94f
+    val coverW = spineWidth * 1.9f
+    val coverH = bookHeight * 0.9f
     Box(
         modifier = modifier
             .width(coverW + PencilThick)
@@ -386,7 +387,7 @@ private fun FeaturedBook(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    rotationY = -20f
+                    rotationY = -18f
                     rotationX = 5f
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     cameraDistance = 18f * density
