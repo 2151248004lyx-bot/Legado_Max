@@ -60,6 +60,7 @@
 		<item>书脊木架</item>
 		<item>木架封面</item>
 		<item>整页立体书架</item>
+		<item>铅笔立体书架</item>
 	</string-array>
 
 	<string-array name="book_sort">

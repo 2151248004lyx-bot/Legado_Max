@@ -53,8 +53,11 @@ data class BookshelfDisplayConfig(
     /** 书脊木架 */
     val isSpine: Boolean get() = stereo == 2
 
-    /** 木架封面网格：封面朝前立在层板上，点开带翻页转场 */
+    /** 木架封面网格：封面朝前立在层板上 */
     val isShelfGrid: Boolean get() = stereo == 3
+
+    /** 铅笔立体书架：铅笔当层板，书脊有厚度 */
+    val isPencilShelf: Boolean get() = stereo == 5
 
     /** 是否进入任一立体书架（低端机回退由 canUse3DBookshelf 在配置层兜底） */
     val isStereo: Boolean get() = stereo != 0
