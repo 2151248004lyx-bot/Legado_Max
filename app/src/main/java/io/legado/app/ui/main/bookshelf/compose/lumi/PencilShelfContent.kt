@@ -29,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -116,8 +118,19 @@ internal fun PencilShelfContent(
         fun indexOf(row: Int, page: Int, col: Int): Int =
             page * perPage + row * cols + col
 
-        val featured = remember(shelfItems) {
-            shelfItems.firstOrNull { it.readProgress != null } ?: shelfItems.firstOrNull()
+        // 点书时把这本书抽出来转成封面，再交给阅读页（照云书阁那段动态）
+        var pickedKey by remember { mutableStateOf<String?>(null) }
+        val pick = remember { Animatable(0f) }
+        val pickAndOpen: (BookshelfBookItem) -> Unit = { book ->
+            scope.launch {
+                pickedKey = book.key
+                pick.snapTo(0f)
+                pick.animateTo(1f, tween(170))
+                onBookClick(book)
+                kotlinx.coroutines.delay(140)
+                pickedKey = null
+                pick.snapTo(0f)
+            }
         }
 
         Box(
@@ -174,8 +187,9 @@ internal fun PencilShelfContent(
                                     bookHeight = bookHeight,
                                     spineWidth = spineWidth,
                                     plankColor = PencilColor.entries[(page + row) % PencilColor.entries.size],
-                                    featured = if (page == 0 && row == 0) featured else null,
-                                    onBookClick = onBookClick,
+                                    pickedKey = pickedKey,
+                                    pickProgress = pick.value,
+                                    onBookClick = pickAndOpen,
                                     onBookLongClick = onBookLongClick,
                                 )
                             }
@@ -200,7 +214,8 @@ private fun PencilPage(
     bookHeight: Dp,
     spineWidth: Dp,
     plankColor: PencilColor,
-    featured: BookshelfBookItem?,
+    pickedKey: String?,
+    pickProgress: Float,
     onBookClick: (BookshelfBookItem) -> Unit,
     onBookLongClick: (BookshelfBookItem) -> Unit,
 ) {
@@ -237,17 +252,22 @@ private fun PencilPage(
                 }
             }
         }
-        featured?.let { book ->
-            FeaturedBook(
-                book = book,
-                bookHeight = bookHeight,
-                spineWidth = spineWidth,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 2.dp, y = (-18).dp),
-                onClick = { onBookClick(book) },
-                onLongClick = { onBookLongClick(book) },
-            )
+        if (pickedKey != null && pickProgress > 0f) {
+            val pickedCol = (0 until cols).firstOrNull { col ->
+                books.getOrNull(indexOf(col))?.key == pickedKey
+            }
+            if (pickedCol != null) {
+                val book = books.getOrNull(indexOf(pickedCol)) ?: return@Box
+                LiftBook(
+                    book = book,
+                    bookHeight = bookHeight,
+                    spineWidth = spineWidth,
+                    progress = pickProgress,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = (pageWidth / cols.toFloat()) * pickedCol.toFloat(), y = (-22).dp),
+                )
+            }
         }
     }
 }
@@ -366,71 +386,56 @@ private fun PencilBook(
 }
 
 @Composable
-private fun FeaturedBook(
+private fun LiftBook(
     book: BookshelfBookItem,
     bookHeight: Dp,
     spineWidth: Dp,
+    progress: Float,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
 ) {
     val display = book.display
-    val coverW = spineWidth * 2.15f
-    val coverH = bookHeight * 0.9f
+    val p = progress.coerceIn(0f, 1f)
+    val coverW = spineWidth * (1f + 1.2f * p)
+    val coverH = bookHeight * (0.93f + 0.04f * p)
     Box(
         modifier = modifier
-            .width(coverW + PencilThick)
-            .height(coverH + PencilThick),
-        contentAlignment = Alignment.TopStart,
+            .width(coverW)
+            .height(coverH)
+            .graphicsLayer {
+                rotationY = -32f * p
+                rotationX = 7f * p
+                transformOrigin = TransformOrigin(0.5f, 1f)
+                cameraDistance = 16f * density
+            }
     ) {
-        Box(
+        AppBookCover(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    rotationY = -18f
-                    rotationX = 5f
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                    cameraDistance = 18f * density
-                }
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = coverW.toPx()
-                val h = coverH.toPx()
-                val t = PencilThick.toPx()
+                .clip(RoundedCornerShape(2.dp)),
+            name = display.name,
+            author = display.author,
+            coverPath = display.getDisplayCover(),
+            galleryIdentity = display.getDisplayCover() ?: display.bookUrl,
+            contentDescription = null,
+            cornerRadius = 2.dp,
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val t = PencilThick.toPx() * p
+            if (t > 0f) {
                 drawPath(
                     Path().apply {
                         moveTo(w, 0f)
                         lineTo(w + t, 0f)
-                        lineTo(w + t, h - t * 0.2f)
-                        lineTo(w, h)
+                        lineTo(w + t, size.height - t * 0.2f)
+                        lineTo(w, size.height)
                         close()
                     },
                     PaperSide,
                 )
             }
-            AppBookCover(
-                modifier = Modifier
-                    .width(coverW)
-                    .height(coverH)
-                    .padding(end = PencilThick)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.surface),
-                name = display.name,
-                author = display.author,
-                coverPath = display.getDisplayCover(),
-                galleryIdentity = display.getDisplayCover() ?: display.bookUrl,
-                contentDescription = null,
-                cornerRadius = 2.dp,
-            )
         }
     }
-    // 点击区域跟封面书对齐
-    Box(
-        modifier = Modifier
-            .width(coverW)
-            .height(coverH)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    )
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPencil(color: PencilColor) {
