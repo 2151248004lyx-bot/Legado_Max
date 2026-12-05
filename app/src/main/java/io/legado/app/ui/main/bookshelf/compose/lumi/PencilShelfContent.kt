@@ -244,7 +244,7 @@ private fun PencilPage(
                 spineWidth = spineWidth,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = 18.dp, end = (-8).dp),
+                    .offset(x = 10.dp, y = (-18).dp),
                 onClick = { onBookClick(book) },
                 onLongClick = { onBookLongClick(book) },
             )
