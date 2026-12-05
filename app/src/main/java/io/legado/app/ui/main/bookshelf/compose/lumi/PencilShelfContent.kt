@@ -71,10 +71,10 @@ private val PaperSide = Color(0xFFE2D6C2)
 private val RibbonColor = Color(0xFFB23A2E)
 
 private enum class PencilColor(val body: Int, val eraser: Int) {
-    Pink(0xFFEFA9A6, 0xFFF4C7C3),
-    Yellow(0xFFE9CE84, 0xFFF1DFA9),
-    Coral(0xFFDD8D7B, 0xFFEBB3A4),
-    Mint(0xFFA9C8B4, 0xFFC6DCCB),
+    Pink(0xFFEFA9A6.toInt(), 0xFFF4C7C3.toInt()),
+    Yellow(0xFFE9CE84.toInt(), 0xFFF1DFA9.toInt()),
+    Coral(0xFFDD8D7B.toInt(), 0xFFEBB3A4.toInt()),
+    Mint(0xFFA9C8B4.toInt(), 0xFFC6DCCB.toInt()),
 }
 
 @Composable
@@ -101,9 +101,10 @@ internal fun PencilShelfContent(
         val rows = ((maxHeight - marginPx.dp) / rowPitch).toInt().coerceIn(2, 5)
         val perPage = rows * cols
         val pages = ceil(shelfItems.size.toFloat() / perPage).toInt().coerceAtLeast(1)
-        val totalWidth = maxWidth * pages
+        val pageWidth = maxWidth
+        val totalWidth = pageWidth * pages.toFloat()
         val stepPx = with(density) { colWidth.toPx() }
-        val maxOffset = with(density) { ((pages - 1) * maxWidth).toPx() }
+        val maxOffset = with(density) { (pageWidth * (pages - 1).toFloat()).toPx() }
 
         val canScrollBack by remember {
             derivedStateOf {
@@ -169,7 +170,7 @@ internal fun PencilShelfContent(
                                     indexOf = { col -> indexOf(row, page, col) },
                                     books = shelfItems,
                                     cols = cols,
-                                    pageWidth = maxWidth,
+                                    pageWidth = pageWidth,
                                     bookHeight = bookHeight,
                                     spineWidth = spineWidth,
                                     plankColor = PencilColor.entries[(page + row) % PencilColor.entries.size],
