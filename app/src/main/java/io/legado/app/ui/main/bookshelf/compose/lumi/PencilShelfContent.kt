@@ -244,7 +244,7 @@ private fun PencilPage(
                 spineWidth = spineWidth,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 10.dp, y = (-18).dp),
+                    .offset(x = 2.dp, y = (-18).dp),
                 onClick = { onBookClick(book) },
                 onLongClick = { onBookLongClick(book) },
             )
@@ -320,8 +320,8 @@ private fun PencilBook(
             // 顶部红丝带
             drawRect(
                 color = RibbonColor,
-                topLeft = Offset(w - w * 0.11f, top + 0.5f),
-                size = Size(w * 0.1f, h * 0.04f),
+                topLeft = Offset(w - w * 0.09f, top + 0.5f),
+                size = Size(w * 0.08f, h * 0.035f),
             )
         }
         Column(
@@ -375,7 +375,7 @@ private fun FeaturedBook(
     onLongClick: () -> Unit,
 ) {
     val display = book.display
-    val coverW = spineWidth * 1.9f
+    val coverW = spineWidth * 2.15f
     val coverH = bookHeight * 0.9f
     Box(
         modifier = modifier
