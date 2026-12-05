@@ -191,7 +191,6 @@ abstract class BaseBookshelfFragment(layoutId: Int) :
                 2 -> 1
                 3 -> 2
                 4 -> 3
-                5 -> 4
                 else -> 0
             }
             val alertBinding =
