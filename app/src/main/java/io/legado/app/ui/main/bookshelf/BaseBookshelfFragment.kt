@@ -187,12 +187,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) :
             var bookLayout = AppConfig.bookLayout
             var folderLayout = AppConfig.folderLayout
             // 立体书架模式下拉位置：0 封面流 / 1 书脊 / 2 木架封面（存取映射 stereo 1/2/3）
-            var stereoMode = when (AppConfig.bookshelfStereo) {
-                2 -> 1
-                3 -> 2
-                4 -> 3
-                else -> 0
-            }
+            val stereoMode = 0
             val alertBinding =
                 DialogBookshelfConfigBinding.inflate(layoutInflater)
                     .apply {
@@ -347,7 +342,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) :
                         postEvent(EventBus.BOOKSHELF_REFRESH, "")
                     }
                     val stereoOn = swBookshelfThreed.isChecked
-                    val newStereo = if (stereoOn) spStereoMode.selectedItemPosition + 1 else 0
+                    val newStereo = if (stereoOn) 1 else 0
                     if (AppConfig.bookshelf3D != stereoOn) {
                         AppConfig.bookshelf3D = stereoOn
                         refreshBookshelf = true

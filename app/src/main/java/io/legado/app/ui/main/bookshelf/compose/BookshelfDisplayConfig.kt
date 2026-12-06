@@ -37,7 +37,7 @@ data class BookshelfDisplayConfig(
     val marginPx: Int,
     val fastScrollerEnabled: Boolean,
     val bookshelf3D: Boolean,
-    /** 立体书架模式：0 关 / 1 CoverFlow / 2 书脊木架 / 3 木架封面网格 */
+    /** 立体书架模式：0 关 / 1 整页立体书架 */
     val stereo: Int,
 ) {
 
@@ -47,14 +47,6 @@ data class BookshelfDisplayConfig(
     /** 是否启用 3D 立本书架（开关开启且设备性能达标） */
     val is3DMode: Boolean get() = bookshelf3D
 
-    /** CoverFlow 三维封面流 */
-    val isCoverFlow: Boolean get() = stereo == 1
-
-    /** 书脊木架 */
-    val isSpine: Boolean get() = stereo == 2
-
-    /** 木架封面网格：封面朝前立在层板上 */
-    val isShelfGrid: Boolean get() = stereo == 3
 
     /** 是否进入任一立体书架（低端机回退由 canUse3DBookshelf 在配置层兜底） */
     val isStereo: Boolean get() = stereo != 0

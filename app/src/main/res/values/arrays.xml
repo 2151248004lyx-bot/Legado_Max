@@ -56,9 +56,6 @@
 
 	<!-- 立体书架模式：0 封面流三维 / 1 书脊木架 / 2 木架封面（存取时 +1 映射到 stereo 1/2/3） -->
 	<string-array name="bookshelf_stereo_mode">
-		<item>封面流三维</item>
-		<item>书脊木架</item>
-		<item>木架封面</item>
 		<item>整页立体书架</item>
 	</string-array>
 
